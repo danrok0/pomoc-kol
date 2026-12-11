@@ -1,0 +1,28 @@
+#!/bin/bash
+
+ile=$1
+potok="kanal"
+pauza=0
+licznik=0
+
+trap 'pauza=1' SIGUSR1
+trap 'pauza=0' SIGUSR2
+
+until [[ -p "$potok" ]]; do
+    sleep 1
+done
+
+while [[ $licznik -lt $ile ]]; do
+    if [[ $pauza -eq 1 ]]; then
+        sleep 1
+        continue
+    fi
+
+    licznik=$(( licznik + 1 ))
+    #
+    echo "Wiadomość $licznik" > "$potok"
+    sleep 2
+done
+
+echo "KONIEC" > "$potok"
+exit 0
