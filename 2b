@@ -1,0 +1,18 @@
+#!/bin/bash
+
+cel=$1
+licznik=0
+
+#  
+for plik in "$cel"/*.sh; do
+    [[ ! -f "$plik" ]] && continue
+
+    #  
+    rozmiar=$(stat -c "%s" "$plik")
+    if [[ $rozmiar -gt $PARAMETR ]]; then
+        echo "$plik" >> raport.log
+        licznik=$(( licznik + 1 ))
+    fi
+done
+
+exit "$licznik"
