@@ -1,0 +1,22 @@
+#!/bin/bash
+
+potok="kanal"
+log="logi.txt"
+> "$log"
+
+until [[ -p "$potok" ]]; do
+    sleep 1
+done
+
+while true; do
+    if read -r linia < "$potok"; then
+        [[ "$linia" == "KONIEC" ]] && break
+
+        # [ZMIEŃ] Co robisz z odebraną linijką (np. tee, egrep, tr)
+        echo "$linia" | tee -a "$log"
+    fi
+done
+
+# 
+echo "Odebrano wierszy: $(wc -l < "$log")"
+exit 0
