@@ -1,0 +1,27 @@
+#!/bin/bash
+
+
+bufor="bufor"
+cel="miejsce2"
+licznik=0
+koniec_dostaw=0
+
+trap "koniec_dostaw=1" SIGUSR1
+
+while true; do
+    w_buforze=$(ls "$bufor" | wc -l)
+
+    if [[ $w_buforze -gt 0 ]]; then
+        plik=$(ls "$bufor" | head -n 1)
+
+        
+        mv "$bufor/$plik" "$cel/"
+        licznik=$(( licznik + 1 ))
+    elif [[ $koniec_dostaw -eq 1 ]]; then
+        break
+    else
+        sleep 1
+    fi
+done
+
+exit "$licznik"
