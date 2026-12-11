@@ -1,0 +1,30 @@
+#!/bin/bash
+
+potok="kanal"
+pid_odb=""
+pid_nad=""
+
+[[ ! -p "$potok" ]] && mkfifo "$potok"
+
+function sprzataj {
+    [[ -n "$pid_nad" ]] && kill "$pid_nad" 2>/dev/null
+    [[ -n "$pid_odb" ]] && kill "$pid_odb" 2>/dev/null
+    rm -f "$potok"
+    exit 1
+}
+
+trap sprzataj SIGINT
+
+
+./odbiorca.sh &
+pid_odb=$!
+
+./nadawca.sh 10 &
+pid_nad=$!
+
+echo "PID nadawcy: $pid_nad"
+
+wait "$pid_nad"
+wait "$pid_odb"
+rm -f "$potok"
+exit 0
