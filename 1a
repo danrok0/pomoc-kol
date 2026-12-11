@@ -1,0 +1,43 @@
+#!/bin/bash
+
+start=0
+pid1=""
+pid2=""
+
+function start_pracy {
+    start=1
+}
+
+function przerwij {
+    echo "Przerwano pracę!"
+    [[ -n "$pid1" ]] && kill "$pid1" 2>/dev/null
+    [[ -n "$pid2" ]] && kill "$pid2" 2>/dev/null
+    exit 0
+}
+
+trap start_pracy SIGUSR1
+trap przerwij SIGINT
+
+echo "X gotowy. Mój PID: $$"
+while [[ $start -eq 0 ]]; do
+    sleep 1
+done
+
+
+./pracownik1.sh &
+pid1=$!
+
+./pracownik2.sh &
+pid2=$!
+
+wait "$pid1"
+wynik1=$?
+
+kill -s SIGUSR1 "$pid2" 2>/dev/null
+
+wait "$pid2"
+wynik2=$?
+
+
+echo "Pracownik 1: $wynik1 | Pracownik 2: $wynik2"
+exit 0
