@@ -1,0 +1,2 @@
+#(tr / sort / grep)
+tr 'a-z' 'A-Z' < "$plik" > "${plik}.tmp" && mv "${plik}.tmp" "$plik"
