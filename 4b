@@ -1,0 +1,23 @@
+#!/bin/bash
+
+plik="dane.txt"
+koniec=0
+> "$plik"
+
+function raport {
+    # 
+    echo "Aktualna liczba wpisów: $(wc -l < "$plik")"
+}
+
+trap raport SIGUSR1
+trap 'koniec=1' SIGTERM
+
+while [[ $koniec -eq 0 ]]; do
+    # 
+    echo "$RANDOM" >> "$plik"
+    sleep 2
+done
+
+# Akcja końcowa po SIGTERM 
+sort -n "$plik" > posortowane.txt
+exit 0
