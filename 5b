@@ -1,0 +1,4 @@
+#(egrep -q / -iq)
+if egrep -iq "BLAD|[0-9]" "$plik"; then
+    mv "$plik" "$odrzucone/"
+fi
