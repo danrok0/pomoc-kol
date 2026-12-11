@@ -1,0 +1,41 @@
+#!/bin/bash
+
+
+if [[ $# -eq 0 ]]; then
+    echo "Błąd! Użycie: $0 <arg1> [arg2 ...]"
+    exit 1
+fi
+
+
+export PARAMETR=50
+> raport.log
+pids=()
+
+function przerwij {
+    for p in "${pids[@]}"; do
+        kill "$p" 2>/dev/null
+    done
+    exit 1
+}
+
+trap przerwij SIGINT
+
+# Start wszystkich pracowników równolegle
+for arg in "$@"; do
+    # [ZMIEŃ] Warunek (np. -d dla katalogu, -f dla pliku)
+    if [[ -d "$arg" ]]; then
+        ./pracownik.sh "$arg" &
+        pids+=($!)
+    fi
+done
+
+# Czekanie i sumowanie kodów wyjścia
+suma=0
+for p in "${pids[@]}"; do
+    wait "$p"
+    wynik=$?
+    suma=$(( suma + wynik ))
+done
+
+echo "Łączny wynik: $suma"
+exit 0
