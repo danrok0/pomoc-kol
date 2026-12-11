@@ -1,0 +1,23 @@
+#!/bin/bash
+
+
+zrodlo="miejsce1"
+bufor="bufor"
+limit=3
+licznik=0
+
+while [[ $(ls "$zrodlo" | wc -l) -gt 0 ]]; do
+    w_buforze=$(ls "$bufor" | wc -l)
+
+    if [[ $w_buforze -lt $limit ]]; then
+        plik=$(ls "$zrodlo" | head -n 1)
+
+        # [ZMIEŃ] 
+        mv "$zrodlo/$plik" "$bufor/"
+        licznik=$(( licznik + 1 ))
+    else
+        sleep 1
+    fi
+done
+
+exit "$licznik"
