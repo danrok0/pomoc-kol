@@ -1,0 +1,5 @@
+while read -r linia; do
+    if echo "$linia" | egrep -q '^[0-9]+$'; then
+        suma=$(( suma + linia ))
+    fi
+done < "$plik"
