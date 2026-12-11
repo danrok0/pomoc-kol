@@ -1,0 +1,36 @@
+#!/bin/bash
+
+./tlo.sh &
+pid=$!
+
+PS3="Wybierz opcję: "
+
+# [ZMIEŃ] Nazwy opcji w menu
+select opcja in "Raport" "Status" "Zakończ grzecznie" "Zabij"; do
+    case "$opcja" in
+        "Raport")
+            kill -s SIGUSR1 "$pid" 2>/dev/null
+            ;;
+        "Status")
+            if kill -0 "$pid" 2>/dev/null; then
+                echo "Proces (PID: $pid) działa."
+            else
+                echo "Proces już nie działa."
+            fi
+            ;;
+        "Zakończ grzecznie")
+            kill -s SIGTERM "$pid" 2>/dev/null
+            wait "$pid"
+            break
+            ;;
+        "Zabij")
+            kill -9 "$pid" 2>/dev/null
+            break
+            ;;
+        *)
+            echo "Nieprawidłowy wybór."
+            ;;
+    esac
+done
+
+exit 0
