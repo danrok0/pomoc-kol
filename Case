@@ -1,0 +1,19 @@
+for plik in *; do
+    [[ -f "$plik" ]] || continue
+
+    case "$plik" in
+        *.txt|*.md)
+            mv "$plik" tekstowe/
+            ;;
+        *.sh)
+            chmod +x "$plik"
+            mv "$plik" skrypty/
+            ;;
+        *.jpg|*.png)
+            mv "$plik" obrazy/
+            ;;
+        *)
+            echo "Pomijam nieznany plik: $plik"
+            ;;
+    esac
+done
