@@ -1,0 +1,35 @@
+#!/bin/bash
+
+# [ZMIEŃ] Nazwa potoku i liczba wiadomości (domyślnie 10, jeśli nie podano $1)
+potok="kanal"
+ile=${1:-10}
+pauza=0
+licznik=0
+
+[[ ! -p "$potok" ]] && mkfifo "$potok"
+
+function przerwij {
+    echo "KONIEC" > "$potok"
+    exit 0
+}
+
+trap 'pauza=1' SIGUSR1
+trap 'pauza=0' SIGUSR2
+trap przerwij SIGINT
+
+echo "Nadawca działa (PID: $$). Czekam na odbiorcę..."
+
+while [[ $licznik -lt $ile ]]; do
+    if [[ $pauza -eq 1 ]]; then
+        sleep 1
+        continue
+    fi
+
+    licznik=$(( licznik + 1 ))
+    # [ZMIEŃ] Treść wysyłanej wiadomości
+    echo "Wiadomość $licznik" > "$potok"
+    sleep 2
+done
+
+echo "KONIEC" > "$potok"
+exit 0
