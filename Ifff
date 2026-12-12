@@ -1,0 +1,19 @@
+# Sprawdzenie dokładnej liczby argumentów
+if [[ $# -ne 2 ]]; then
+    echo "Użycie: $0 <katalog> <liczba>"
+    exit 1
+fi
+
+# Sprawdzenie, czy argument $2 jest liczbą całkowitą dodatnią (regex w Bashu)
+if [[ ! "$2" =~ ^[0-9]+$ ]]; then
+    echo "Błąd: '$2' nie jest liczbą!"
+    exit 1
+fi
+
+# Sprawdzenie, czy katalog istnieje (jeśli nie — utwórz go)
+if [[ ! -d "$1" ]]; then
+    mkdir -p "$1"
+fi
+
+# Wartość domyślna, jeśli użytkownik nie podał argumentu $1
+czas=${1:-5}   # jeśli $1 jest puste, użyje 5
