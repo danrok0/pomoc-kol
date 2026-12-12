@@ -1,0 +1,4 @@
+while read -r f; do
+    licznik=$((licznik + 1))
+done < <(find . -type f)
+echo "$licznik"
