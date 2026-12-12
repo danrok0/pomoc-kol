@@ -1,0 +1,29 @@
+# Czytanie pliku linia po linii (najbezpieczniejszy sposób, zachowuje spacje)
+while IFS= read -r linia; do
+    echo "Linia: $linia"
+done < "plik.txt"
+
+# Czytanie pliku z kolumnami (np. CSV lub /etc/passwd) prosto do zmiennych
+while IFS=':' read -r user reszta uid gid reszta2; do
+    echo "Użytkownik: $user (UID: $uid)"
+done < "/etc/passwd"
+
+# Czekanie, aż pojawi się konkretny plik (np. sygnał od innego skryptu)
+while [[ ! -f "gotowe.txt" ]]; do
+    sleep 1
+done
+echo "Plik się pojawił, jadę dalej!"
+
+# Czekanie, aż inny proces (o znanym PID) zakończy działanie
+while kill -0 "$pid" 2>/dev/null; do
+    sleep 1
+done
+echo "Proces $pid zakończył pracę."
+
+# Pętla z licznikiem (np. odliczanie lub maksymalnie N prób)
+i=1
+while [[ $i -le 5 ]]; do
+    echo "Próba nr $i"
+    ((i++))
+    sleep 1
+done
