@@ -1,0 +1,31 @@
+# 1. Wycięcie jednej kolumny (-d separator, -f numer kolumny)
+cut -d ':' -f 1 /etc/passwd
+
+# 2. Wycięcie kilku wybranych kolumn (1. i 3.)
+cut -d ';' -f 1,3 dane.csv
+
+# 3. Wycięcie zakresu kolumn
+cut -d ',' -f 2-4 dane.csv    # kolumny od 2 do 4
+cut -d ',' -f 2- dane.csv     # od 2 kolumny do końca linii
+cut -d ',' -f -3 dane.csv     # od początku do 3 kolumny
+
+# 4. Wycięcie konkretnych znaków (bez -d)
+cut -c 1-5 plik.txt           # znaki od 1 do 5 z każdej linii
+cut -c 1 plik.txt             # tylko 1. znak z każdej linii
+
+# 5. Odwrócenie wyboru (wszystkie kolumny OPRÓCZ 2.)
+cut -d ':' -f 2 --complement /etc/passwd
+
+# 6. Pominięcie linii, które nie mają separatora (-s)
+cut -s -d '=' -f 2 config.txt
+
+# --- PUŁAPKI DO ZAPAMIĘTANIA ---
+
+# Wielokrotne spacje (np. z ls -l lub ps aux) -> ZAWSZE najpierw tr -s ' '
+ls -l | tr -s ' ' | cut -d ' ' -f 5,9
+
+# Domyślny separator to TAB (dla spacji musisz jawnie dać -d ' ')
+cut -f 1 plik_z_tabami.txt
+cut -d ' ' -f 1 plik_ze_spacjami.txt
+
+# Separator musi być JEDNYM znakiem (nie zadziała np. -d ', ' ani -d '::')
