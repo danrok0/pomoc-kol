@@ -1,0 +1,31 @@
+#!/bin/bash
+
+# [ZMIEŃ] Nazwa potoku i pliku z logami
+potok="kanal"
+log="logi.txt"
+> "$log"
+
+[[ ! -p "$potok" ]] && mkfifo "$potok"
+
+function sprzataj {
+    rm -f "$potok"
+    exit 0
+}
+
+trap sprzataj SIGINT
+
+echo "Odbiorca czeka na dane z potoku '$potok'..."
+
+while true; do
+    if read -r linia < "$potok"; then
+        [[ "$linia" == "KONIEC" ]] && break
+
+        # [ZMIEŃ] Co robisz z odebraną linijką (np. tee, egrep, tr)
+        echo "$linia" | tee -a "$log"
+    fi
+done
+
+# [ZMIEŃ] Podsumowanie po zakończeniu
+echo "Zakończono. Odebrano wierszy: $(wc -l < "$log")"
+rm -f "$potok"
+exit 0
