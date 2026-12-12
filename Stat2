@@ -1,0 +1,6 @@
+if [[ $(stat -c "%h" "$plik") -gt 1 ]]; then
+    echo "Plik $plik ma dodatkowe dowiązania twarde"
+fi
+if [[ $(stat -c "%i" "$plik1") == $(stat -c "%i" "$plik2") ]]; then
+    echo "To są dowiązania twarde do tego samego pliku"
+fi
