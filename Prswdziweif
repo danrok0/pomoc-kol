@@ -1,0 +1,30 @@
+# Sprawdzenie rozszerzenia lub wzorca nazwy (bez uruchamiania egrep!)
+if [[ "$plik" == *.txt || "$plik" == *.log ]]; then
+    echo "To jest plik tekstowy lub log"
+fi
+
+# Sprawdzenie, czy napis zawiera dany podciąg
+if [[ "$linia" == *"ERROR"* ]]; then
+    echo "Znaleziono błąd w linii"
+fi
+
+# Sprawdzenie, czy katalog jest PUSTY
+if [[ -z $(ls -A "$katalog") ]]; then
+    echo "Katalog $katalog jest pusty"
+fi
+
+# Sprawdzenie, czy polecenie się NIE udało (bez sprawdzania $?)
+if ! cp "$plik" "$cel" 2>/dev/null; then
+    echo "Nie udało się skopiować $plik!"
+    exit 1
+fi
+
+# Sprawdzenie, czy plik jest nowszy (-nt) lub starszy (-ot) od innego
+if [[ "plik1.txt" -nt "plik2.txt" ]]; then
+    echo "plik1 jest nowszy niż plik2"
+fi
+
+# Sprawdzenie, czy proces o danej nazwie w ogóle działa w systemie
+if pgrep -x "firefox" >/dev/null; then
+    echo "Firefox działa"
+fi
