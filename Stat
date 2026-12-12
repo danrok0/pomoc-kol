@@ -1,0 +1,7 @@
+rozmiar=$(stat -c "%s" "$plik")
+if [[ $rozmiar -gt 100 ]]; then
+    echo "Plik $plik jest za duży ($rozmiar B)"
+fi
+if [[ $(stat -c "%a" "$plik") != "600" ]]; then
+    chmod 600 "$plik"
+fi
