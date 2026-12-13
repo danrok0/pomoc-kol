@@ -1,0 +1,1 @@
+find "$kat" -type f \( -name "*.sh" -o -name "*.txt" \)
