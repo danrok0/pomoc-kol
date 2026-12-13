@@ -1,0 +1,21 @@
+#!/bin/bash
+
+plik_wej="dane.txt"
+bufor="bufor"
+limit=3
+licznik=0
+
+while IFS= read -r linia; do
+    # Pomijamy puste linie
+    [[ -z "$linia" ]] && continue
+
+    
+    while [[ $(ls "$bufor" | wc -l) -ge $limit ]]; do
+        sleep 1
+    done
+
+    licznik=$(( licznik + 1 ))
+    echo "$linia" > "$bufor/linia_$licznik.txt"
+done < "$plik_wej"
+
+exit "$licznik"
