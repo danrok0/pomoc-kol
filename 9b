@@ -1,0 +1,25 @@
+#!/bin/bash
+
+potok="kanal"
+pauza=0
+
+trap 'pauza=1' SIGUSR1
+trap 'pauza=0' SIGUSR2
+
+until [[ -p "$potok" ]]; do
+    sleep 1
+done
+
+
+for arg in "$@"; do
+    
+    while [[ $pauza -eq 1 ]]; do
+        sleep 1
+    done
+
+    echo "$arg" > "$potok"
+    sleep 2
+done
+
+echo "KONIEC" > "$potok"
+exit 0
