@@ -1,0 +1,33 @@
+#!/bin/bash
+
+if [[ $# -eq 0 ]]; then
+    echo "Użycie: $0 <arg1> [arg2 ...]"
+    exit 1
+fi
+
+potok="kanal"
+pauza=0
+
+trap 'pauza=1' SIGUSR1
+trap 'pauza=0' SIGUSR2
+
+echo "PID nadawcy: $$"
+
+until [[ -p "$potok" ]]; do
+    sleep 1
+done
+
+for arg in "$@"; do
+    while [[ $pauza -eq 1 ]]; do
+        sleep 1
+    done
+
+    echo "$arg" > "$potok"
+    sleep 2
+done
+
+echo "KONIEC" > "$potok"
+
+#Terminal 1: ./odbiorca.sh
+#​Terminal 2: ./nadawca.sh "pierwszy" "drugi" "trzeci argument" 123
+exit 0
