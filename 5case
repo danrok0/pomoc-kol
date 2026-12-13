@@ -1,0 +1,16 @@
+if [[ $# -eq 0 ]]; then
+    echo "Brakuje argumentu."
+    exit 1
+fi
+
+case "$1" in
+    *.txt)
+        nano "$1" # lub mcedit / vi
+        ;;
+    *.sh)
+        ./"$1"
+        ;;
+    *)
+        echo "Plik jest nieznany."
+        ;;
+esac
