@@ -12,3 +12,8 @@ for plik in kat/*; do
     [[ -f "$plik" ]] || continue
     echo "Przetwarzam plik: $plik"
 done
+for plik in "$kat"/*.txt; do
+    [[ -f "$plik" ]] || continue
+    nazwa=$(basename "$plik")
+    echo "Przetwarzam: $nazwa"
+done
