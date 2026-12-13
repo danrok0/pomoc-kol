@@ -1,0 +1,14 @@
+plik=$(ls kat | head -n 1) #dla1i2
+
+while IFS= read -r linia; do
+    echo "Linia z pliku: $linia"
+done < "kat/$plik"
+
+for slowo in $(cat "kat/$plik"); do
+    echo "Słowo: $slowo"
+done
+
+for plik in kat/*; do
+    [[ -f "$plik" ]] || continue
+    echo "Przetwarzam plik: $plik"
+done
