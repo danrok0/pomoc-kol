@@ -1,0 +1,26 @@
+#!/bin/bash
+
+potok="kanal"
+log="logi.txt"
+> "$log"
+
+[[ ! -p "$potok" ]] && mkfifo "$potok"
+
+function sprzataj {
+    rm -f "$potok"
+    exit 0
+}
+
+trap sprzataj SIGINT SIGTERM
+
+echo "Odbiorca gotowy. Czekam na dane..."
+
+while true; do
+    if read -r linia < "$potok"; then
+        [[ "$linia" == "KONIEC" ]] && break
+        echo "$linia" | tee -a "$log"
+    fi
+done
+
+echo "Odebrane wiersze: $(wc -l < "$log")"
+sprzataj
