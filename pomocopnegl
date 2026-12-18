@@ -1,0 +1,395 @@
+# Jak to wszystko działa krok po kroku (przewodnik od zera)
+
+Ten plik tłumaczy **od samego początku do końca**, w jakiej kolejności wykonuje się kod, jak działa **ImGui**, jak działa **każdy rodzaj oświetlenia i każda opcja w menu**, oraz jak działają **animacje (obracanie, orbita obiektów i ruch świateł)**.
+
+---
+
+## Spis treści
+1. [Co dzieje się od uruchomienia programu do pokazania klatki (krok po kroku)](#1-co-dzieje-się-od-uruchomienia-programu-do-pokazania-klatki-krok-po-kroku)
+2. [Jak działa Dear ImGui w naszym kodzie (szczegółowo)](#2-jak-działa-dear-imgui-w-naszym-kodzie-szczegółowo)
+3. [Jak działa oświetlenie — każdy rodzaj i każda opcja](#3-jak-działa-oświetlenie--każdy-rodzaj-i-każda-opcja)
+4. [Jak działa animacja obiektów i świateł (obracanie, ruch po okręgu, `matModel`, `matNormal`)](#4-jak-działa-animacja-obiektów-i-świateł-obracanie-ruch-po-okręgu-matmodel-matnormal)
+5. [W jakiej kolejności się uczyć (od podstawy Zadania 1 do Zadania 6)](#5-w-jakiej-kolejności-się-uczyć-od-podstawy-zadania-1-do-zadania-6)
+
+---
+
+## 1. Co dzieje się od uruchomienia programu do pokazania klatki (krok po kroku)
+
+Cały program startuje w funkcji `main()` w pliku `app.cpp` (od linii 405) i przechodzi przez **dwie fazy**:
+
+### Faza A: Jednorazowe przygotowanie na starcie (linie 407–596 w `app.cpp`)
+1. **Okno i kontekst OpenGL (`glfwInit`, `glfwCreateWindow`, linie 408–437)**:
+   - Tworzymy okno 1280×720 z OpenGL 3.3 Core.
+   - Rejestrujemy tzw. **callbacki** — funkcje, które GLFW wywoła sam, gdy coś klikniesz lub zmienisz rozmiar okna (`FramebufferSizeCallback`, `KeyCallback`, `MouseButtonCallback`, `CursorPosCallback`).
+2. **GLAD (`gladLoadGLLoader`, linie 440–448)**:
+   - Ładuje ze sterownika karty graficznej adresy wszystkich nowoczesnych funkcji OpenGL (`glCreateProgram`, `glDrawArrays` itp.).
+   - Włączamy `glEnable(GL_DEPTH_TEST)` (bufor głębokości), żeby obiekt bliższy kamerze zasłaniał ten dalszy, zamiast rysować się w losowej kolejności.
+3. **Dear ImGui (linie 451–455)**:
+   - Uruchamiamy nakładkę okienkową ImGui (szczegóły w rozdziale 2).
+4. **Shadery (`shader.LoadFromFiles`, linie 458–463)**:
+   - Klasa `Shader` (`src/Shader.hpp`) wczytuje z dysku `shaders/vertex.glsl` i `shaders/fragment.glsl`, kompiluje je i łączy w jeden program działający na karcie graficznej (`shader.id`).
+5. **Tekstury (`tex*.LoadFromFile`, linie 466–473)**:
+   - Klasa `Texture` (`src/Texture.hpp`) używa `stb_image.h`, odwraca obrazki PNG w pionie (`stbi_set_flip_vertically_on_load(true)`), wysyła piksele na kartę graficzną i włącza powtarzanie `GL_REPEAT`.
+6. **Siatki 3D — modele, podłoga i kulka (`Mesh`, linie 476–483)**:
+   - `Mesh::CreateFloor(18.0f, 10.0f)` tworzy 2 trójkąty podłogi (`y = 0`, normalne skierowane w górę `(0, 1, 0)`).
+   - `Mesh::CreateSphere(0.14f)` tworzy siatkę małej kulki (do pokazywania pozycji świateł w Zadaniu 3).
+   - `Mesh::LoadOBJ(...)` wczytuje 6 plików `.obj` i dla każdego wierzchołka pakuje `(Position, UV, Normal)` do pamięci karty graficznej (`VAO` i `VBO` w `Mesh::Upload()`, `src/Mesh.hpp` linie 68–95).
+7. **Materiały i obiekty (`SceneObject`, linie 488–590)**:
+   - Tworzymy 5 zestawów materiałów (`matMatteFloor`, `matMatteStone`, `matShinyGolem`, `matShinySorcerer`, `matShinyHound`).
+   - Wkładamy 7 obiektów (`Podloga`, `Wieza`, `Glaz`, `Grzyb`, `Golem`, `Czarownik`, `Ogar`) do wektora `sceneObjects`.
+8. **Światła (`InitLights()`, linie 125–181 oraz 592)**:
+   - Ustawiamy 3 różne światła punktowe w tablicy `pointLights[0..2]` oraz 1 światło kierunkowe `dirLight`.
+
+---
+
+### Faza B: Pętla główna — co dzieje się w KAŻDEJ klatce (`while (!glfwWindowShouldClose(window))`, linie 598–617 w `app.cpp`)
+
+Klatka powstaje dokładnie w takiej kolejności:
+
+```
+1. Obliczenie czasu klatki (deltaTime) i zegara świateł (lightAnimTime)   [linie 601–607]
+       ↓
+2. glfwPollEvents() — odbiera kliknięcia myszki i klawiatury              [linia 609]
+   (wywołuje KeyCallback / MouseButtonCallback / CursorPosCallback + przekazuje je też do ImGui)
+       ↓
+3. camera.ProcessKeyboard(window, deltaTime) — przesuwa kamerę (WSAD/QE)  [linia 610]
+       ↓
+4. UpdateScene(currentFrame, lightAnimTime)                                [linia 612]
+   → przesuwa 3 światła punktowe + obraca kierunek Słońca (jeśli animateLights == true)
+   → obraca Grzyba, Golema, Czarownika i przesuwa Ogara po okręgu
+       ↓
+5. DisplayScene(shader)                                                    [linia 613]
+   → CHECK_GL_ERRORS()
+   → czyści ekran i bufor głębokości (glClear)
+   → liczy matView, matProj oraz cameraPos = vec3(inverse(matView)[3])
+   → wysyła flagi (renderMode, lightType, specularModel, activePointLights) i światła do shadera
+   → w pętli rysuje wszystkie obiekty: obj.Draw(shader) -> vertex.glsl -> fragment.glsl
+   → jeśli włączone są sfery świateł (Zad. 3): ustawia renderMode = 2 i rysuje kulki sphereMesh
+   → CHECK_GL_ERRORS()
+       ↓
+6. RenderUI()                                                              [linia 614]
+   → rysuje panel ImGui NA WIERZCHU gotowej sceny 3D
+       ↓
+7. glfwSwapBuffers(window)                                                 [linia 616]
+   → podmienia bufor ekranu i pokazuje użytkownikowi gotową klatkę
+```
+
+---
+
+## 2. Jak działa Dear ImGui w naszym kodzie (szczegółowo)
+
+**Dear ImGui** to biblioteka typu *Immediate Mode GUI* (interfejs trybu natychmiastowego). W odróżnieniu od zwykłych okienek (gdzie raz tworzysz przycisk, przypinasz event `onClick` i pamiętasz obiekt przycisku), w ImGui **w każdej klatce na nowo opisujesz całe okienko od góry do dołu**, a ImGui samo w tym samym momencie sprawdza, czy myszka właśnie kliknęła w dany element i od razu zmienia powiązaną z nim zmienną w C++.
+
+### Krok 1: Podłączenie ImGui w `main()` (`app.cpp`, linie 451–455)
+```cpp
+IMGUI_CHECKVERSION();
+ImGui::CreateContext();                    // Tworzy pamięć/stan wewnętrzny ImGui
+ImGui::StyleColorsDark();                  // Ciemny motyw okienka
+ImGui_ImplGlfw_InitForOpenGL(window, true);// Podpina GLFW (true = ImGui samo podpina się pod mysz i klawiaturę okna!)
+ImGui_ImplOpenGL3_Init("#version 330");    // Podpina rysowanie UI przez OpenGL 3.3
+```
+**Dlaczego w `KeyCallback`, `MouseButtonCallback`, `CursorPosCallback` sprawdzamy `ImGui::GetIO().WantCaptureMouse` / `WantCaptureKeyboard` (`app.cpp` linie 64, 83, 105)?**
+Bo kursor znajduje się jednocześnie nad oknem gry i (czasami) nad oknem ImGui. Gdy przesuwasz suwak w ImGui albo piszesz liczbę, `WantCaptureMouse` staje się `true`, więc nasz kod kamery mówi: *"Aha, myszka jest teraz zajęta przez ImGui — NIE obracaj kamery!"*. Bez tego każde kliknięcie w suwak kręciłoby też kamerą.
+
+### Krok 2: Co robi `RenderUI()` w każdej klatce (`app.cpp`, linie 291–400)?
+
+1. **Start nowej klatki UI (linie 294–296)**:
+   ```cpp
+   ImGui_ImplOpenGL3_NewFrame();
+   ImGui_ImplGlfw_NewFrame();
+   ImGui::NewFrame();
+   ```
+   ImGui zbiera stan myszki/klawiatury z bieżącej klatki i przygotowuje pustą listę trójkątów do narysowania menu.
+
+2. **Utworzenie okna (linie 299–302)**:
+   - `SetNextWindowPos(..., ImGuiCond_FirstUseEver)` i `SetNextWindowSize(..., ImGuiCond_FirstUseEver)` ustawiają pozycję `(15, 15)` i rozmiar `360×560` **tylko przy pierwszym starcie** (potem możesz okienko dowolnie przesuwać i zwijać).
+   - `ImGui::Begin("Panel Oswietlenia (Zadania 1-6)")` otwiera okienko (na dole w linii 395 zamyka je `ImGui::End()`).
+
+3. **Jak poszczególne kontrolki zmieniają program w C++?**
+   Wszystkie kontrolki dostają **adres zmiennej globalnej** (`&zmienna` albo `glm::value_ptr(...)`), więc gdy coś klikniesz lub przesuniesz, wartość tej zmiennej zmienia się natychmiast i już w **następnej klatce** `DisplayScene()` wyśle ją do shadera!
+
+   - **`ImGui::Checkbox("Oswietlenie wlaczone [L]", &lightingEnabled);`** (linia 305)  
+     Pokazuje ptaszek powiązany z `bool lightingEnabled`. Kliknięcie przełącza `true ↔ false`.
+   - **`ImGui::RadioButton("Phong", &specularModel, 0);` i `RadioButton("Blinn-Phong", &specularModel, 1);`** (linie 310–312)  
+     Obie kropki wskazują na ten sam `int specularModel`. Kliknięcie pierwszej wpisuje `0`, drugiej `1`. (`ImGui::SameLine()` stawia drugą kropkę obok pierwszej zamiast w nowej linii).
+   - **`ImGui::RadioButton("Swiatlo punktowe", &lightType, 0);` / `"Swiatlo kierunkowe", &lightType, 1`** (linie 317–319)  
+     Wpisuje `0` lub `1` do `int lightType`.
+   - **Warunkowe pokazywanie sekcji (`if (lightType == 0)` / `else`, linie 325–354)**:  
+     Ponieważ ImGui buduje menu na bieżąco w każdej klatce, zwykły `if` w C++ sprawia, że gdy wybierzesz światło kierunkowe, suwak liczby świateł punktowych znika i pokazują się ustawienia Słońca!
+   - **`ImGui::SliderInt("Aktywne swiatla [0-3]", &activePointLights, 0, 3);`** (linia 328)  
+     Suwak zmieniający `activePointLights` od `0` do `3`.
+   - **Wybór światła z listy (`ImGui::Combo`, linie 333–336)**:  
+     Zmienia `selectedLightIdx` (`0`, `1` lub `2`), a linia `LightParam& L = pointLights[selectedLightIdx];` pobiera referencję (alias) do wybranego światła, dzięki czemu kolejne suwaki edytują dokładnie to światło:
+     - `ImGui::DragFloat3("Position", glm::value_ptr(L.Position), 0.1f);` — 3 pola XYZ (`glm::value_ptr` daje adres `float[3]` ze środka `glm::vec3`).
+     - `ImGui::ColorEdit3("Diffuse (Ld)", glm::value_ptr(L.Diffuse));` — próbnik koloru RGB (`0.0..1.0`).
+     - `ImGui::DragFloat3("Attenuation", glm::value_ptr(L.Attenuation), ...)` — edycja 3 współczynników tłumienia.
+   - **Sekcja materiałów (`ImGui::BeginCombo` + `MaterialParam& M`, linie 357–380)**:  
+     Rozwijana lista nazw z `sceneObjects[i].name`. Wybór zmienia `selectedObjectIdx`, a `ColorEdit3` i `SliderFloat("Shininess (MSh)", &M.Shininess, 1.0f, 128.0f)` pozwalają na żywo zrobić np. z matowego Głazu obiekt błyszczący!
+
+4. **Finalne narysowanie ImGui na ekran (linie 398–399)**:
+   ```cpp
+   ImGui::Render();                                       // Zamienia przyciski i napisy na listy trójkątów 2D
+   ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());// Rysuje je przez OpenGL na wierzchu sceny 3D
+   ```
+   Dlatego `RenderUI()` wywołujemy **po** `DisplayScene(shader)` — żeby okienko było zawsze na wierzchu nad modelami 3D.
+
+---
+
+## 3. Jak działa oświetlenie — każdy rodzaj i każda opcja
+
+### Najpierw: skąd shader wie, jak ma narysować obiekt?
+Wszystko sterowane jest przez **4 zmienne `uniform`** wysyłane w `DisplayScene()` (`app.cpp`, linie 254–257) do `shaders/fragment.glsl` (linie 49–52):
+
+| Zmienna w shaderze | Skąd pochodzi w `app.cpp` | Jakie ma wartości i co robi |
+|---|---|---|
+| `renderMode` | `lightingEnabled ? 1 : 0` (albo `2` dla kulek) | `0` = bez oświetlenia, `1` = z oświetleniem, `2` = jednolity kolor kulki |
+| `lightType` | `lightType` | `0` = światła punktowe, `1` = światło kierunkowe |
+| `specularModel` | `specularModel` | `0` = model Phonga, `1` = model Blinna-Phonga |
+| `activePointLights` | `activePointLights` | `0..3` — ile świateł punktowych z tablicy `pointLight[]` jest włączonych |
+
+---
+
+### Opcja 1: Rendering BEZ oświetlenia vs Z oświetleniem (Zadanie 1.5, klawisz `L`)
+
+W `fragment.glsl` w `main()` (linie 150–160):
+- Najpierw pobieramy surowy kolor piksela z obrazka tekstury:
+  ```glsl
+  vec3 fragColor = texture(tex_diffuse, fragUV).rgb;
+  ```
+- **Gdy oświetlenie jest WYŁĄCZONE (`renderMode == 0`)**:
+  ```glsl
+  if (renderMode == 0)
+  {
+      outColor = vec4(fragColor, 1.0);
+      return;
+  }
+  ```
+  Shader kończy pracę natychmiast — zwraca samą teksturę bez żadnego cieniowania, tłumienia i refleksów. Wszystko jest równomiernie jasne.
+- **Gdy oświetlenie jest WŁĄCZONE (`renderMode == 1`)**:
+  Shader liczy wektor jasności `lightCoef` (RGB) i na samym końcu (linia 180) mnoży go przez kolor tekstury:
+  ```glsl
+  outColor = vec4(lightCoef * fragColor, 1.0);
+  ```
+  Jeśli w jakimś punkcie `lightCoef = (0.2, 0.2, 0.2)`, tekstura będzie przyciemniona do 20%. Jeśli świeci tam różowe światło `(1.0, 0.35, 0.85)`, biała tekstura nabierze różowego odcienia.
+
+---
+
+### Opcja 2: Skąd bierze się cieniowanie Phonga i dlaczego jest gładkie?
+Są dwa miejsca, w których można liczyć oświetlenie:
+- **Cieniowanie Gourauda** (nie używamy go tutaj): liczy się tylko dla wierzchołków w vertex shaderze, a potem uśrednia — na dużych trójkątach (jak nasza podłoga z 2 trójkątów!) światło wyglądałoby źle lub wcale nie byłoby widać okrągłej plamy pod żarówką.
+- **Cieniowanie Phonga** (to jest u nas):
+  1. `vertex.glsl` (linie 36, 44) tylko oblicza dla każdego rogu trójkąta pozycję w świecie `fragPosition` i normalną `fragNormal` oraz podaje je dalej.
+  2. Karta graficzna automatycznie wylicza płynne wartości pośrednie `fragPosition` i `fragNormal` **dla każdego pojedynczego piksela** wewnątrz trójkąta.
+  3. `fragment.glsl` odpala wzory oświetlenia **osobno dla każdego piksela**. Dzięki temu nawet płaska podłoga z 2 trójkątów ma idealnie okrągłe, gładkie plamy światła!
+
+---
+
+### Opcja 3: Światło punktowe (`lightType == 0`, Zadanie 1 + Zadanie 5)
+
+Działa jak **żarówka zawieszona w konkretnym punkcie 3D** (`myLight.Position`). Im bliżej niej jest dany piksel obiektu, tym mocniej świeci.
+
+W `fragment.glsl` funkcja `calculatePointLight(pointLight[i], myMaterial)` (linie 88–115) robi po kolei:
+
+1. **Wektory kierunków (muszą być znormalizowane = długość 1)**:
+   - `vec3 n = normalize(fragNormal);` — w którą stronę patrzy powierzchnia w tym pikselu.
+   - `vec3 LV = myLight.Position - fragPosition;` — wektor od piksela do żarówki.
+   - `float dist = length(LV);` — odległość w metrach/jednostkach między żarówką a pikselem.
+   - `vec3 L = normalize(LV);` — kierunek od piksela do żarówki.
+   - `vec3 E = normalize(cameraPos - fragPosition);` — kierunek od piksela do oka kamery (`cameraPos` policzone w `app.cpp` linia 244 jako `glm::vec3(glm::inverse(matView)[3])`).
+2. **Tłumienie z odległością (`Latt`, linia 100)**:
+   ```glsl
+   float Latt = 1.0 / (myLight.Attenuation.x + myLight.Attenuation.y * dist + myLight.Attenuation.z * dist * dist);
+   ```
+   Gdy `dist = 0` → `Latt = 1.0 / 1.0 = 1.0` (pełna moc). Gdy `dist` rośnie → mianownik rośnie kwadratowo → `Latt` maleje w stronę `0.0`.
+3. **Składowa rozproszona (`diff`, linia 104 — model Lamberta)**:
+   ```glsl
+   float diff = max(dot(L, n), 0.0);
+   ```
+   `dot(L, n)` to iloczyn skalarny dwóch wektorów o długości 1, czyli $\cos(\alpha)$ kąta między światłem a normalną. Gdy światło pada prostopadle ($\alpha = 0^\circ$), `diff = 1.0`. Gdy pod kątem $90^\circ$ lub od tyłu, `diff = 0.0`.
+4. **Składowa odbiciowa (`spec`, linia 107)** — opisana niżej w Opcji 5.
+5. **Złożenie wzoru z wykładu (linie 111–112)**:
+   ```glsl
+   vec3 lightCoef = (myLight.Ambient * mat.Ambient)
+                  + Latt * (diff * myLight.Diffuse * mat.Diffuse + spec * myLight.Specular * mat.Specular);
+   ```
+
+**Wiele źródeł światła (Zadanie 5, klawisze `0`–`3`)**:  
+W `app.cpp` w `DisplayScene()` (linie 261–262) wysyłamy do shadera wszystkie 3 światła (`pointLight[0]`, `pointLight[1]`, `pointLight[2]`) oraz liczbę `activePointLights`. W `fragment.glsl` (linie 173–176) pętla sumuje wkład aktywnych świateł:
+```glsl
+for (int i = 0; i < activePointLights && i < NUMBER_OF_POINT_LIGHTS; i++)
+{
+    lightCoef += calculatePointLight(pointLight[i], myMaterial);
+}
+```
+- `activePointLights = 0` → pętla nie wykona się ani razu → `lightCoef = (0, 0, 0)` → cała scena czarna.
+- `activePointLights = 1` → świeci tylko światło złote (`pointLights[0]`).
+- `activePointLights = 2` → złote + różowe (`[0]` i `[1]`).
+- `activePointLights = 3` → złote + różowe + turkusowe (wszystkie 3 kolory mieszają się na obiektach i podłodze).
+
+**Małe sfery w pozycji świateł (Zadanie 3)**:  
+W `app.cpp` (linie 271–282), jeśli `lightingEnabled && lightType == 0 && showLightSpheres`:
+1. Ustawiamy `shader.SetInt("renderMode", 2);` (ten sam shader, trzeci scenariusz).
+2. Dla każdego aktywnego światła `i < activePointLights` przesuwamy `sphereMesh` do `pointLights[i].Position` i ustawiamy `solidColor = pointLights[i].Diffuse`.
+3. W `fragment.glsl` (linie 144–148) warunek `if (renderMode == 2)` od razu zwraca `outColor = vec4(solidColor, 1.0);` — dzięki temu każda kulka świeci czystym kolorem `Diffuse` swojego światła i nigdy nie jest zaciemniona.
+
+---
+
+### Opcja 4: Światło kierunkowe (`lightType == 1`, Zadanie 4, klawisz `T`)
+
+Działa jak **bardzo dalekie Słońce** — nie ma jednego punktu `Position`, tylko globalny kierunek padania promieni `myLight.Direction` (wszystkie promienie są równoległe).
+
+W `fragment.glsl` funkcja `calculateDirectionalLight(dirLight, myMaterial)` (linie 121–138) różni się od punktowego tylko dwoma rzeczami:
+1. `vec3 L = normalize(-myLight.Direction);` — bo w wykładzie `Direction` to kierunek *w którym lecą* promienie (np. w dół `(-0.5, -1.0, -0.4)`), a wektor `L` we wzorach musi patrzeć *od obiektu w stronę Słońca* (czyli `-Direction`).
+2. `float Latt = 1.0;` — światło słoneczne nie słabnie z odległością na scenie.
+
+Reszta wzoru (`diff`, `spec`, `lightCoef`) jest identyczna!
+
+---
+
+### Opcja 5: Model Phonga vs Model Blinna-Phonga (`specularModel`, Zadanie 1.2, klawisz `B`)
+
+Obie metody liczą **tylko współczynnik błysku `spec`** w funkcji `calculateSpec(L, n, E, MSh)` (`fragment.glsl`, linie 64–82):
+
+- **Model Phonga (`specularModel == 0`, linie 66–73)**:
+  1. Wyobraź sobie laser puszczony z kamery w stronę powierzchni (`-E`). Odbija się on od powierzchni pod takim samym kątem jak w lustrze — ten odbity wektor to `R = reflect(-E, n)`.
+  2. Jeśli ten odbity promień `R` celuje prosto w źródło światła `L`, to `dot(R, L)` jest blisko `1.0` → widzisz w kamerze jasny błysk.
+  3. Podniesienie do potęgi `MSh` (`pow(..., MSh)`) ściska ten błysk w małą, ostrą plamkę.
+- **Model Blinna-Phonga (`specularModel == 1`, linie 74–81)**:
+  1. Zamiast liczyć odbicie `reflect`, sumujemy wektor do światła `L` i wektor do kamery `E`, a potem go normalizujemy: `H = normalize(L + E)`. To jest **wektor połówkowy** stojący dokładnie w połowie między `L` i `E`.
+  2. Błysk pojawia się wtedy, gdy ten wektor `H` pokrywa się z normalną `n`: `pow(max(dot(H, n), 0.0), MSh)`.
+  3. **Jak zobaczyć różnicę w programie?** Spójrz pod niskim kątem na błyszczący brzeg Golema albo Ogara i naciskaj `B` — w Blinnie-Phongu odbicie jest łagodniejsze i nie urywa się gwałtownie przy krawędziach (w zwykłym Phongu przy kącie $>90^\circ$ między `R` i `L` odbicie znika).
+
+---
+
+### Opcja 6: Obiekty matowe vs błyszczące (`MaterialParam`, Zadanie 1.3 i 1.4)
+
+W `app.cpp` (linie 488–516) każdy obiekt dostaje własny `MaterialParam`:
+- **Matowe** (`Podloga`, `Wieza`, `Glaz`, `Grzyb`):
+  - `Specular = (0.00, 0.00, 0.00)` (podłoga) lub `(0.03, 0.03, 0.03)` (kamień/grzyb), `Shininess = 4.0`.
+  - Ponieważ `spec * Ls * Ms` mnożymy przez `Ms = 0`, składnik odbiciowy znika — powierzchnia rozprasza światło równomiernie, bez białych refleksów.
+- **Błyszczące** (`Golem`, `Czarownik`, `Ogar`):
+  - `Specular = (1.00, 1.00, 1.00)` oraz `Shininess` = `32.0` (Golem — szerszy połysk), `64.0` (Ogar), `96.0` (Czarownik — bardzo ostra, mała plamka odbicia).
+  - W panelu ImGui w sekcji `Materialy obiektow (Zad. 1)` możesz zmieniać te wartości na żywo.
+
+---
+
+## 4. Jak działa animacja obiektów i świateł (obracanie, ruch po okręgu, `matModel`, `matNormal`)
+
+### Skąd program zna czas? (`app.cpp`, linie 594–608)
+- `glfwGetTime()` zwraca liczbę sekund od startu programu (np. `1.25`, `1.266`, `1.283`...).
+- `deltaTime = currentFrame - lastFrame` to czas trwania **jednej klatki** (ok. `0.0167` s przy 60 FPS).
+  - Dla kamery używamy `deltaTime` (`velocity = moveSpeed * deltaTime`), żeby kamera chodziła tak samo szybko na 60 Hz i 144 Hz.
+- **Dlaczego światła mają osobny zegar `lightAnimTime` (linie 606–607)?**
+  ```cpp
+  if (animateLights)
+      lightAnimTime += deltaTime;
+  ```
+  Gdy wyłączysz animację światła (`P` lub checkbox), `lightAnimTime` przestaje rosnąć — światła zatrzymują się dokładnie tam, gdzie były. Gdy znów ją włączysz, ruszają płynnie z tego samego miejsca zamiast „przeskoczyć” do nowego `glfwGetTime()`.
+
+---
+
+### Jak obracają się i przesuwają obiekty (`SceneObject::Update`, `src/SceneObject.hpp` linie 41–56)?
+
+1. **Obrót w miejscu (`Grzyb`, `Golem`, `Czarownik`)**:
+   W `app.cpp` mają ustawione `animateRotate = true` i `rotateSpeed` (np. `40.0f` stopni/s, Czarownik `-35.0f` czyli w drugą stronę).
+   W każdej klatce `SceneObject::Update(totalTime)` robi:
+   ```cpp
+   rotationDeg.y = timeSec * rotateSpeed;
+   ```
+   Po 1 sekundzie obiekt jest obrócony o `40°`, po 2 sekundach o `80°`, po 9 sekundach o `360°`.
+
+2. **Ruch po okręgu + obrót (`Ogar`)**:
+   W `app.cpp` (linie 578–589) `Ogar` ma `basePosition = (0.0, 0.0, 2.8)`, `animateOrbit = true`, `orbitRadius = 1.8f`, `orbitSpeed = 0.9f`.
+   W każdej klatce `SceneObject::Update(totalTime)` liczy punkt na okręgu za pomocą funkcji trygonometrycznych `cos` i `sin`:
+   ```cpp
+   position.x = basePosition.x + std::cos(timeSec * orbitSpeed) * orbitRadius;
+   position.z = basePosition.z + std::sin(timeSec * orbitSpeed) * orbitRadius;
+   rotationDeg.y = -glm::degrees(timeSec * orbitSpeed);
+   ```
+   - `cos(kąt) * R` i `sin(kąt) * R` zawsze dają punkt na okręgu o promieniu `R = 1.8` wokół `basePosition`.
+   - Znak `-` przy `rotationDeg.y` sprawia, że model obraca się płynnie zgodnie z kierunkiem ruchu po okręgu.
+
+3. **Jak te liczby zamieniają się w ruch na ekranie (`GetModelMatrix`, `src/SceneObject.hpp` linie 61–70)?**
+   ```cpp
+   glm::mat4 mat(1.0f);
+   mat = glm::translate(mat, position);
+   mat = glm::rotate(mat, glm::radians(rotationDeg.x), glm::vec3(1, 0, 0));
+   mat = glm::rotate(mat, glm::radians(rotationDeg.y), glm::vec3(0, 1, 0));
+   mat = glm::rotate(mat, glm::radians(rotationDeg.z), glm::vec3(0, 0, 1));
+   mat = glm::scale(mat, scale);
+   ```
+   Mnożenia macierzy działają na wierzchołek `inPosition` **od dołu do góry** (najpierw `scale`, potem `rotate`, a na końcu `translate`). Dlatego obiekt najpierw rośnie/maleje w swoim punkcie `(0,0,0)`, potem obraca się wokół własnej osi, a dopiero na końcu jest stawiany w miejscu `position` na scenie.
+
+4. **Dlaczego podczas obracania potrzebujemy `matNormal` (`src/SceneObject.hpp` linia 83)?**
+   W `SceneObject::Draw()` liczymy:
+   ```cpp
+   glm::mat3 matNormal = glm::mat3(glm::transpose(glm::inverse(matModel)));
+   ```
+   - Wierzchołki przesuwamy macierzą `matModel`, ale wektor normalny to **kierunek** (strzałka), a nie punkt — nie wolno go przesuwać translacją (`mat3` odcina przesunięcie), a przy skalowaniu zwykłe `matModel` zepsułoby kąt prosty względem powierzchni.
+   - Macierz `transpose(inverse(matModel))` gwarantuje, że gdy Golem obraca się o $90^\circ$, jego wektory normalne też obracają się dokładnie o $90^\circ$. Dzięki temu w `vertex.glsl` (`fragNormal = normalize(matNormal * inNormal)`) błysk światła przesuwa się prawidłowo po kolejnych stronach obracającego się modelu!
+   - Liczymy ją raz na CPU dla całego obiektu (zamiast w shaderze dla tysięcy wierzchołków), dokładnie tak, jak zaleca slajd 34 wykładu.
+
+---
+
+### Jak poruszają się światła (`UpdateScene`, `app.cpp` linie 188–218)?
+
+Gdy `animateLights == true`, każde światło dostaje nową pozycję z `sin` i `cos` zależną od `lightAnimTime`:
+- `pointLights[0]` (złote): krąży po poziomym okręgu o promieniu `3.0` wokół `(0, 0.5)` i lekko faluje w górę/dół na wysokości `y ≈ 3.0..3.6` (ponad modelami, żeby kulka w nic nie wlatywała).
+- `pointLights[1]` (różowe): wykonuje pętlę po lewej stronie nad Golemem i Głazem (`x ≈ -4.5 ± 1.2`, `y ≈ 2.8..3.4`).
+- `pointLights[2]` (turkusowe): wykonuje pętlę po prawej stronie nad Czarownikiem i Grzybem (`x ≈ 4.5 ± 1.2`, `y ≈ 2.6..3.2`).
+- `dirLight.Direction` (Słońce): zmienia składowe `x` i `z` po okręgu (`cos`, `sin`), cały czas świecąc w dół (`y = -1.0`), co daje efekt Słońca krążącego po niebie.
+
+---
+
+## 5. W jakiej kolejności się uczyć (od podstawy Zadania 1 do Zadania 6)
+
+Żeby nie pogubić się w całym projekcie naraz, ucz się **dokładnie w tej kolejności, w jakiej przybywały zadania na laboratorium** — zaczynając od fundamentu (Zadanie 1), a dopiero na końcu dokładając kolejne bajery (Zadania 2–6).
+
+### Krok 1 — Fundament: scena, modele, tekstury i obiekty ruchome (Zadanie 1, baza)
+Najpierw ogarnij to, jak w ogóle obiekty pojawiają się na ekranie i się ruszają (bez myślenia o świetle):
+1. Zobacz w `src/Common.hpp` (linie 13–57) jakie mamy biblioteki, makro `CHECK_GL_ERRORS()` oraz struktury `MaterialParam` i `LightParam`.
+2. Zobacz w `src/Mesh.hpp` jak wierzchołek (`Vertex`) trafia na kartę graficzną (`Upload`, linie 68–95) oraz jak tworzymy modele (`LoadOBJ`, `CreateFloor`, `CreateSphere`).
+3. Zobacz w `src/SceneObject.hpp` jak obiekt dostaje pozycję, obrót i skalę (`Update`, `GetModelMatrix`, `Draw`), i dlaczego przy obracaniu liczymy `matNormal`.
+4. Zobacz w `app.cpp` (linie 405–617) kolejność w `main()`: okno → GLAD → shadery → tekstury → siatki → `sceneObjects` → pętla `while`.
+
+### Krok 2 — Podstawowe oświetlenie punktowe w cieniowaniu Phonga (Zadanie 1, punkt 1)
+Gdy wiesz już jak rysuje się obiekt, przejdź do samego światła:
+1. Otwórz `shaders/vertex.glsl` (linie 32–50) — zobacz, że vertex shader tylko przekazuje `fragPosition` (w świecie) i `fragNormal` (obróconą przez `matNormal`).
+2. Otwórz `shaders/fragment.glsl` — przeczytaj funkcję `calculatePointLight()` (linie 88–115): wektory `LV`, `L`, `n`, `E`, tłumienie `Latt`, składowa `diff` i złożenie wzoru `lightCoef`.
+3. Zobacz w `app.cpp` funkcję `DisplayScene()` (linie 229–267) — jak wysyłamy `cameraPos`, `matView`, `matProj` i dane światła do shadera.
+
+### Krok 3 — Dwa modele odbicia: Phong vs Blinn-Phong (Zadanie 1, punkt 2)
+Dopiero gdy rozumiesz `calculatePointLight`, spójrz na funkcję `calculateSpec()` w `shaders/fragment.glsl` (linie 64–82):
+- `specularModel == 0`: model Phonga (`reflect(-E, n)` i `dot(R, L)`),
+- `specularModel == 1`: model Blinna-Phonga (`H = normalize(L + E)` i `dot(H, n)`),
+- przełączanie klawiszem `B` w `KeyCallback()` (`app.cpp`, linia 71).
+
+### Krok 4 — Materiały obiektów: matowe vs błyszczące (Zadanie 1, punkty 3 i 4)
+Spójrz w `app.cpp` (linie 488–516):
+- Dlaczego `matMatteFloor` i `matMatteStone` mają `Specular` blisko `0` (brak połysku)?
+- Dlaczego `matShinyGolem`, `matShinySorcerer` i `matShinyHound` mają `Specular = (1, 1, 1)` i duży `Shininess` (`32–96`)?
+- Jak `SceneObject::Draw()` wysyła `shader.SetMaterial(material)` dla każdego obiektu osobno.
+
+### Krok 5 — Przełączanie: z oświetleniem vs bez oświetlenia (Zadanie 1, punkt 5)
+Zobacz w `shaders/fragment.glsl` (linie 150–181) jak flaga `renderMode`:
+- przy `0` (klawisz `L` w `app.cpp`) od razu zwraca czystą teksturę `fragColor`,
+- przy `1` mnoży ją przez `lightCoef`.
+
+> **W tym momencie umiesz już całe Zadanie 1 (10 pkt — podstawę)!** Dopiero teraz dokładaj kolejne zadania (jedno po drugim):
+
+### Krok 6 — Animacja światła i włącznik (Zadanie 2)
+- Spójrz na `lightAnimTime` w `app.cpp` (linie 605–607), klawisz `P` (linia 75) oraz `UpdateScene()` (linie 188–218).
+
+### Krok 7 — Małe sfery w pozycji świateł w kolorze `Diffuse` (Zadanie 3)
+- Spójrz na `Mesh::CreateSphere()` (`src/Mesh.hpp`, linie 209–276), rysowanie kulek w `DisplayScene()` (`app.cpp`, linie 271–282) oraz `if (renderMode == 2)` w `shaders/fragment.glsl` (linie 144–148).
+
+### Krok 8 — Światło kierunkowe i przełączanie punktowe ↔ kierunkowe (Zadanie 4)
+- Porównaj `calculateDirectionalLight()` (`shaders/fragment.glsl`, linie 121–138) z `calculatePointLight()` (różnice: `L = normalize(-myLight.Direction)` i `Latt = 1.0`).
+- Zobacz przełączanie `lightType` (`0` vs `1`) klawiszem `T` (`app.cpp`, linia 73) oraz `if (lightType == 1)` w `fragment.glsl` (linia 165).
+
+### Krok 9 — Wiele źródeł światła i zmiana liczby aktywnych świateł (Zadanie 5)
+- Zobacz `InitLights()` w `app.cpp` (linie 125–173) — 3 różne światła `pointLights[0..2]`.
+- Zobacz pętlę wysyłającą je w `DisplayScene()` (`app.cpp`, linie 261–262), klawisze `0–3` (linie 77–78) oraz pętlę `for (int i = 0; i < activePointLights ...)` w `shaders/fragment.glsl` (linie 173–176).
+
+### Krok 10 — Panel UI w Dear ImGui (Zadanie 6)
+- Na samym końcu zobacz jak `RenderUI()` w `app.cpp` (linie 291–400) tylko „podpina” okienka i suwaki pod te same zmienne, których nauczyłeś się w krokach 1–9.
