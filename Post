@@ -1,0 +1,212 @@
+PostgreSQL L1-L7 (pod nano)
+
+================================================================================ SZYBKA SCIAGAWKA POSTGRESQL 16.2 (L1-L7 + KOLOKWIUM) — UKLAD POD NANO Sciezka: /usr/local/pgsql/bin/... (NIE pgsqgl!) | Port: 5432 | Indeks: 300204
+JAK SZUKAC W NANO: Nacisnij Ctrl+W -> wpisz tag z listy ponizej (np. [DUMP]) -> Enter. (Alt+W = nastepne trafienie, Ctrl+X = wyjscie)
+
+============================================================================== SZYBKI INDEKS: CO WIDZISZ W TRESCI ZADANIA ---> WPISZ W Ctrl+W
+Wersja, port, data_directory, postgresql.conf, pg_hba.conf -> [INFO] Systemd, restart/stop/start uslugi, pg_isready, zly port -> [START-STOP] Utworz baze, schemat, tabele (PK/CHECK/UNIQUE), uruchom .sql -> [BAZA-TABELA] Role LOGIN/NOLOGIN, haslo, grupa, dziedziczenie, search_path -> [ROLE-GRUPY] GRANT/REVOKE, PUBLIC, USAGE, SELECT, sekwencja, has_*_priv -> [UPRAWNIENIA] pg_hba.conf (scram/reject), reload, pg_settings, ss -lnt -> [HBA-CONF] pg_dump (-Fp/-Fc/-t/-n/--schema/--data), pg_dumpall, sha256 -> [DUMP] pg_restore (-l/-L/--no-owner), odtworz SQL, eksport/import CSV -> [RESTORE-CSV] EXPLAIN (ANALYZE, BUFFERS), ANALYZE, indeks B-tree, mediana -> [EXPLAIN] pg_stat_activity, pg_sleep, statystyki tabel/indeksow, WAL/LSN -> [SESJE-WAL] Program w C (libpq), pg_config, gcc, ~/.pgpass, szablon A01/02 -> [C-LIBPQ] Kompilacja PG ze zrodel, initdb, data instalacji Debiana (L1) -> [L1-ZRODLA]
+ZASADA OGOlNA KONT W LINUXIE: - Konto user300204@vbox -> Twoj normalny terminal (tu robisz wiekszosc rzeczy, kompilujesz C, robisz psql -h 127.0.0.1 ..., a do rzeczy admina dodajesz sudo). - Przelaczenie na konto postgres (gdy edytujesz pliki w /usr/local/pgsql/data): sudo su - postgres (powrot do user300204: exit)
+
+================================================================================ [INFO] WERSJA, PORT, SCIEZKI PLIKOW, PROCES, METAPOLECENIA PSQL
+GDZIE I JAKO KTO:
+
+Linux: user300204@vbox, dowolny katalog (np. ~).
+PostgreSQL: do SHOW data_directory / config_file / hba_file zaloguj sie jako administrator postgres (przez sudo -u postgres ...). GDY W ZADANIU JEST: "Podaj wersje PostgreSQL, port, sciezke do katalogu danych oraz sciezki do postgresql.conf i pg_hba.conf" / "pokaz tabele, schematy, strukture tabeli". CO PODMIENIC: <SCHEMAT> i <TABELA> na nazwy z zadania (np. biblioteka.ksiazki).
+[BASH] Wejscie do psql jako administrator (postgres): sudo -u postgres /usr/local/pgsql/bin/psql -p 5432 -d postgres
+
+[BASH] Wersja systemu, binaria i proces serwera (jako user300204): cat /etc/os-release | head -n 4 /usr/local/pgsql/bin/postgres -V /usr/local/pgsql/bin/psql --version ps -ef | grep -E "[p]ostgres"
+
+[SQL] Wersja, port i wszystkie sciezki (w psql jako postgres): SELECT version(); SHOW port; SHOW data_directory; SHOW config_file; SHOW hba_file; SHOW ident_file;
+
+[PSQL] Szybki podglad obiektow (w psql w wybranej bazie): \conninfo -- aktualna baza, user, host/socket, port \l -- lista baz \du -- lista rol \dn -- lista schematow \dt <SCHEMAT>.* -- lista tabel w schemacie \d <SCHEMAT>.<TABELA> -- kolumny, PK, FK, UNIQUE, CHECK, indeksy \ds <SCHEMAT>.* -- sekwencje w schemacie \h CREATE TABLE -- pomoc skladni SQL
+
+================================================================================ [START-STOP] SYSTEMD, RESTART SERWERA, PG_ISREADY, BLEDNY PORT / BAZA
+GDZIE I JAKO KTO:
+
+Linux: user300204@vbox, dowolny katalog (systemctl wymaga sudo).
+pg_isready i psql: jako user300204 (nie trzeba sudo). GDY W ZADANIU JEST: "Skonfiguruj usluge systemd", "zatrzymaj i uruchom", "sprawdz dostepnosc przez pg_isready", "sprawdz zly port / nieistniejaca baze". CO PODMIENIC: <ROLA> na swoj login; port 5433 na dowolny wolny port.
+[BASH] Sterowanie usluga systemd (jako user300204 z sudo): sudo systemctl status postgresql sudo systemctl stop postgresql sudo systemctl start postgresql sudo systemctl restart postgresql sudo systemctl enable --now postgresql
+
+[BASH] Diagnostyka polaczenia (jako user300204): /usr/local/pgsql/bin/pg_isready -h 127.0.0.1 -p 5432 /usr/local/pgsql/bin/pg_isready -h 127.0.0.1 -p 5433 /usr/local/pgsql/bin/psql -h 127.0.0.1 -p 5432 -U <ROLA> -d brak_takiej_bazy
+
+[BASH] Podglad pliku uslugi: cat /etc/systemd/system/postgresql.service
+
+================================================================================ [BAZA-TABELA] UTWORZ BAZE, SCHEMAT, TABELE, SKRYPT .SQL, TESTY OGRANICZEN
+GDZIE I JAKO KTO:
+
+Tworzenie bazy i tabel z kolokwium: psql jako administrator (postgres) albo jako wlasciciel bazy (jesli zadanie wskazuje role owner).
+Uruchamianie skryptu -f <PLIK>.sql: w Linuxie jako user300204 w katalogu, w ktorym lezy <PLIK>.sql (np. cd ~/l2 lub cd ~/kolokwium). GDY W ZADANIU JEST: "Utworz baze i schemat", "utworz tabele z PK, UNIQUE, CHECK, NOT NULL", "uruchom skrypt z terminala z przerwaniem po bledzie", "sprawdz liczbe wierszy". CO PODMIENIC: <BAZA>, <SCHEMAT>, <TABELA>, <ROLA>, <PLIK>.sql, nazwy kolumn i typy.
+[SQL] Tworzenie bazy, schematu i tabeli (w psql jako postgres): CREATE DATABASE <BAZA>; \connect <BAZA> CREATE SCHEMA <SCHEMAT>;
+
+CREATE TABLE <SCHEMAT>.<TABELA> ( id INTEGER GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, kod VARCHAR(20) NOT NULL UNIQUE, nazwa TEXT NOT NULL, wartosc NUMERIC(10,2) NOT NULL CHECK (wartosc >= 0), data_dod DATE NOT NULL DEFAULT CURRENT_DATE );
+
+SELECT count(*) FROM <SCHEMAT>.<TABELA>;
+
+[BASH] Uruchomienie skryptu .sql z katalogu z plikiem (jako user300204): /usr/local/pgsql/bin/psql -X -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 5432 -U <ROLA> -d <BAZA> -f <PLIK>.sql
+
+[SQL] Testy ograniczen (wykonuj OSOBNO w psql w bazie <BAZA>): -- UNIQUE: INSERT z juz istniejaca wartoscia w kolumnie UNIQUE -- NOT NULL: INSERT z NULL w kolumnie NOT NULL -- CHECK: INSERT z wartoscia lamiaca warunek (np. -1 albo port 70000)
+
+================================================================================ [ROLE-GRUPY] ROLE LOGIN/NOLOGIN, HASLO, GRUPA, DZIEDZICZENIE, SEARCH_PATH
+GDZIE I JAKO KTO:
+
+Tworzenie rol, \password, GRANT czlonkostwa, ALTER ROLE: w psql jako administrator (sudo -u postgres /usr/local/pgsql/bin/psql -d postgres).
+Testowanie search_path / SET ROLE / SESSION_USER: w NOWEJ sesji psql jako <ROLA_USER> (z terminala user300204). GDY W ZADANIU JEST: "Utworz role bez uprawnien administracyjnych", "role grupowa NOLOGIN", "nadaj czlonkostwo z dziedziczeniem", "ustaw search_path", "SET ROLE". CO PODMIENIC: <ROLA_USER> -> rola LOGIN (np. a01_czytelnik_r7k1) <ROLA_GRUPA> -> rola NOLOGIN (np. a01_grupa_r7k1) <SCHEMAT> -> nazwa schematu
+[SQL] Tworzenie rol, haslo SCRAM i czlonkostwo (w psql jako postgres): CREATE ROLE <ROLA_USER> LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS; CREATE ROLE <ROLA_GRUPA> NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+
+SET password_encryption = 'scram-sha-256'; \password <ROLA_USER>
+
+-- Czlonkostwo z dziedziczeniem (PG 16+): GRANT <ROLA_GRUPA> TO <ROLA_USER> WITH INHERIT TRUE, SET TRUE; -- Blokada automatycznego dziedziczenia (L3 Z18): GRANT <GRUPA_B> TO <GRUPA_A> WITH INHERIT FALSE, SET TRUE;
+
+-- Limit polaczen (-1 = bez limitu): ALTER ROLE <ROLA_USER> CONNECTION LIMIT 3;
+
+[SQL] Podglad rol i katalogu czlonkostw (w psql jako postgres): SELECT rolname, rolcanlogin, rolsuper, rolconnlimit FROM pg_roles ORDER BY 1; SELECT m.rolname AS czlonek, g.rolname AS grupa, am.inherit_option, am.set_option FROM pg_auth_members am JOIN pg_roles m ON m.oid = am.member JOIN pg_roles g ON g.oid = am.roleid WHERE m.rolname = '<ROLA_USER>';
+
+[SQL] search_path oraz SESSION_USER / CURRENT_USER / SET ROLE: SHOW search_path; SET search_path TO <SCHEMAT>, public; ALTER ROLE <ROLA_USER> SET search_path TO <SCHEMAT>, public; -- sprawdz w NOWEJ sesji! SELECT session_user, current_user; SET ROLE <ROLA_GRUPA>; RESET ROLE;
+
+================================================================================ [UPRAWNIENIA] GRANT / REVOKE, PUBLIC, USAGE, SELECT, SEKWENCJA, DIAGNOSTYKA
+GDZIE I JAKO KTO:
+
+Nadawanie/odbieranie uprawnien (GRANT/REVOKE): w psql jako postgres (lub wlasciciel bazy/tabeli) PO POLACZENIU Z BAZA <BAZA> (\c <BAZA>)!
+Testowanie dostepu / odmowy (permission denied): w NOWYM terminalu/sesji jako user300204 -> psql -U <ROLA> -d <BAZA> -W. NIGDY nie testuj odmowy jako postgres (superuser omija uprawnienia)! GDY W ZADANIU JEST: "Odbierz CONNECT od PUBLIC", "nadaj USAGE do schematu i SELECT do tabeli", "rola tylko do odczytu / odczyt i zapis", "sprawdz przez has_*_privilege". CO PODMIENIC: <BAZA>, <SCHEMAT>, <TABELA>, <ROLA_RO> (odczyt), <ROLA_RW> (odczyt+zapis). UWAGA: Do INSERT z IDENTITY/SERIAL rola MUSI miec uprawnienia do sekwencji!
+[SQL] Pelny zestaw uprawnien (w psql jako postgres, w bazie <BAZA>): \connect <BAZA>
+
+-- 1) Baza: REVOKE CONNECT ON DATABASE <BAZA> FROM PUBLIC; GRANT CONNECT ON DATABASE <BAZA> TO <ROLA_RO>, <ROLA_RW>;
+
+-- 2) Schemat (bez USAGE nie da sie wejsc w tabele!): REVOKE ALL ON SCHEMA <SCHEMAT> FROM PUBLIC; GRANT USAGE ON SCHEMA <SCHEMAT> TO <ROLA_RO>, <ROLA_RW>; GRANT CREATE ON SCHEMA <SCHEMAT> TO <ROLA_RW>; -- tylko gdy ma tworzyc tabele!
+
+-- 3) Tabela i sekwencja: REVOKE ALL ON TABLE <SCHEMAT>.<TABELA> FROM PUBLIC; GRANT SELECT ON TABLE <SCHEMAT>.<TABELA> TO <ROLA_RO>; GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE <SCHEMAT>.<TABELA> TO <ROLA_RW>; GRANT USAGE, SELECT ON SEQUENCE <SCHEMAT>.<TABELA>_id_seq TO <ROLA_RW>;
+
+[SQL] Sprawdzenie efektywnych uprawnien (w psql jako postgres w bazie <BAZA>): SELECT has_database_privilege('<ROLA>', '<BAZA>', 'CONNECT') AS conn_ok; SELECT has_schema_privilege('<ROLA>', '<SCHEMAT>', 'USAGE') AS usage_ok, has_schema_privilege('<ROLA>', '<SCHEMAT>', 'CREATE') AS create_ok; SELECT has_table_privilege('<ROLA>', '<SCHEMAT>.<TABELA>', 'SELECT') AS sel_ok, has_table_privilege('<ROLA>', '<SCHEMAT>.<TABELA>', 'INSERT') AS ins_ok, has_table_privilege('<ROLA>', '<SCHEMAT>.<TABELA>', 'UPDATE') AS upd_ok;
+
+[BASH] Test polaczenia jako konkretna rola (jako user300204, NOWA sesja!): /usr/local/pgsql/bin/psql -h 127.0.0.1 -p 5432 -U <ROLA> -d <BAZA> -W
+
+================================================================================ [HBA-CONF] KOPIA CONF, PG_HBA.CONF (SCRAM/REJECT), RELOAD, PG_SETTINGS, SS
+GDZIE I JAKO KTO:
+
+Kopia i edycja plikow w /usr/local/pgsql/data/: zaloguj sie jako postgres (sudo su - postgres) ALBO uzyj sudo z konta user300204 (np. sudo nano /usr/local/pgsql/data/pg_hba.conf).
+SQL (pg_settings, pg_file_settings, pg_hba_file_rules, pg_reload_conf): w psql jako postgres (miej otwarta osobna sesje admina!).
+Testy nowych polaczen i ss -lnt: w drugim terminalu jako user300204. GDY W ZADANIU JEST: "Zrob kopie plikow konfiguracyjnych", "dodaj regule scram-sha-256 / reject", "przeladuj konfiguracje", "sprawdz bledy w pg_file_settings / pg_hba_file_rules", "sprawdz context w pg_settings", "sprawdz gniazda ss -lnt", "Unix socket vs TCP". CO PODMIENIC: <BAZA>, <ROLA>, <ROLA_BLOK>. Pierwsza pasujaca regula w pg_hba.conf wygrywa!
+[BASH] Kopia bezpieczenstwa przed edycja (jako postgres: sudo su - postgres): mkdir -p ~/pg_conf_backup && chmod 700 ~/pg_conf_backup cp -p /usr/local/pgsql/data/postgresql.conf ~/pg_conf_backup/ cp -p /usr/local/pgsql/data/pg_hba.conf ~/pg_conf_backup/ cmp /usr/local/pgsql/data/postgresql.conf ~/pg_conf_backup/postgresql.conf && echo "OK"
+
+[PLIK] Edycja: sudo nano /usr/local/pgsql/data/pg_hba.conf (NAD ogolnymi 127.0.0.1): host <BAZA> <ROLA> 127.0.0.1/32 scram-sha-256 host <BAZA> <ROLA_BLOK> 127.0.0.1/32 reject
+
+[SQL] Diagnostyka konfiguracji i reload (w psql jako postgres): SELECT name, setting, unit, context, source, sourcefile, pending_restart FROM pg_settings WHERE name IN ('port','listen_addresses','max_connections','log_min_duration_statement');
+
+SELECT sourcefile, sourceline, name, setting, applied, error FROM pg_file_settings WHERE error IS NOT NULL;
+
+SELECT line_number, type, database, user_name, address, netmask, auth_method, error FROM pg_hba_file_rules;
+
+SELECT pg_reload_conf();
+
+[BASH] Gniazda TCP oraz Unix socket vs TCP/IP (jako user300204): ss -lnt sudo -u postgres env -u PGHOST -u PGHOSTADDR /usr/local/pgsql/bin/psql -p 5432 -d postgres -c "\conninfo" /usr/local/pgsql/bin/psql -h 127.0.0.1 -p 5432 -U <ROLA> -d <BAZA> -c "\conninfo"
+
+================================================================================ [DUMP] KOPIE ZAPASOWE: PG_DUMP (-Fp, -Fc, -t, -n), PG_DUMPALL, SHA-256
+GDZIE I JAKO KTO:
+
+Linux: user300204@vbox (albo postgres) w dedykowanym katalogu roboczym na kopie, np. mkdir -p ~/backup && chmod 700 ~/backup && cd ~/backup (tu zapisza sie pliki).
+pg_dumpall --globals-only: wymaga roli postgres (sudo -u postgres ...). GDY W ZADANIU JEST: "Wykonaj kopie SQL / custom (-Fc)", "kopie jednej tabeli (-t)", "kopie schematu (-n)", "tylko struktura (--schema-only)", "tylko dane (--data-only)", "kopie rol (pg_dumpall)", "oblicz sume SHA-256". CO PODMIENIC: <ROLA>, <BAZA_ZRODLO>, <SCHEMAT>, <TABELA>, nazwy plikow .sql / .dump.
+[BASH] Wszystkie warianty pg_dump (w katalogu roboczym, np. ~/backup):
+
+1) Plain SQL (-Fp):
+/usr/local/pgsql/bin/pg_dump -h 127.0.0.1 -p 5432 -U <ROLA> -d <BAZA_ZRODLO> -f kopia.sql
+
+2) Pelna kopia Custom (-Fc):
+/usr/local/pgsql/bin/pg_dump -Fc -h 127.0.0.1 -p 5432 -U <ROLA> -d <BAZA_ZRODLO> -f pelna.dump
+
+3) Kopia 1 tabeli (-t) — zawiera tez jej indeksy! (A01 E):
+/usr/local/pgsql/bin/pg_dump -Fc -t <SCHEMAT>.<TABELA> -h 127.0.0.1 -p 5432 -U <ROLA> -d <BAZA_ZRODLO> -f tabela.dump
+
+4) Kopia calego schematu (-n) — zawiera CREATE SCHEMA (A02 C):
+/usr/local/pgsql/bin/pg_dump -Fc -n <SCHEMAT> -h 127.0.0.1 -p 5432 -U <ROLA> -d <BAZA_ZRODLO> -f schemat.dump
+
+5) Tylko struktura / tylko dane:
+/usr/local/pgsql/bin/pg_dump --schema-only -h 127.0.0.1 -p 5432 -U <ROLA> -d <BAZA_ZRODLO> -f struktura.sql /usr/local/pgsql/bin/pg_dump --data-only -h 127.0.0.1 -p 5432 -U <ROLA> -d <BAZA_ZRODLO> -f dane.sql
+
+6) Kopia rol globalnych bez hasel (jako postgres! NIE odtwarzaj na dzialajacym klastrze!):
+sudo -u postgres /usr/local/pgsql/bin/pg_dumpall --globals-only --no-role-passwords -p 5432 -f /tmp/globale.sql sudo chmod 600 /tmp/globale.sql
+
+7) Suma SHA-256 i kontrola (w katalogu z plikiem .dump):
+sha256sum pelna.dump > pelna.dump.sha256 sha256sum -c pelna.dump.sha256
+
+================================================================================ [RESTORE-CSV] ODTWARZANIE: PSQL -1, PG_RESTORE (-l, -L, --no-owner), CSV (\copy)
+GDZIE I JAKO KTO:
+
+Linux: user300204@vbox (albo postgres) w TYM SAMYM katalogu, gdzie leza pliki .dump / .sql / .list (np. cd ~/backup).
+CSV (\copy): plik zapisuje sie w katalogu, z ktorego uruchomiles psql (sprawdz ! pwd), z uprawnieniami konta Linuxa, z ktorego odpaliles psql (np. user300204). GDY W ZADANIU JEST: "Odtworz kopie SQL", "pokaz spis archiwum (pg_restore -l)", "odtworz archiwum w jednej transakcji", "odtworz wybrane wpisy przez pg_restore -L", "odtworz z --no-owner --no-acl", "wyeksportuj/zaimportuj CSV przez \copy". CO PODMIENIC: <ROLA>, <BAZA_DOCEL>, <SCHEMAT>, <TABELA>, nazwy plikow .dump / .list / .csv. UWAGA: Do pustej bazy przy -t lub -L najpierw utworz schemat: /usr/local/pgsql/bin/psql -h 127.0.0.1 -p 5432 -U <ROLA> -d <BAZA_DOCEL> -c "CREATE SCHEMA <SCHEMAT>;"
+[BASH] Odtwarzanie SQL i Custom (w katalogu z plikami .sql / .dump):
+
+1) Odtwarzanie Plain SQL (atomowo):
+/usr/local/pgsql/bin/psql -X -1 -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 5432 -U <ROLA> -d <BAZA_DOCEL> -f kopia.sql
+
+2) Spis zawartosci archiwum (TOC):
+/usr/local/pgsql/bin/pg_restore -l pelna.dump | tee spis.list
+
+3) Pelne odtwarzanie archiwum:
+/usr/local/pgsql/bin/pg_restore --single-transaction -h 127.0.0.1 -p 5432 -U <ROLA> -d <BAZA_DOCEL> pelna.dump
+
+4) Selektywne odtwarzanie przez liste -L (L5 Z13 i kolokwium A02 C!):
+/usr/local/pgsql/bin/pg_restore -l schemat.dump | grep -E " <TABELA> " > wybrane.list cat wybrane.list # sprawdz kolejnosc: TABLE -> TABLE DATA -> CONSTRAINT / INDEX /usr/local/pgsql/bin/pg_restore --single-transaction -L wybrane.list -h 127.0.0.1 -p 5432 -U <ROLA> -d <BAZA_DOCEL> schemat.dump
+
+5) Bez oryginalnych wlascicieli i uprawnien:
+/usr/local/pgsql/bin/pg_restore --no-owner --no-acl --single-transaction -h 127.0.0.1 -p 5432 -U <INNA_ROLA> -d <BAZA_DOCEL> pelna.dump
+
+[PSQL] Eksport i import CSV (wewnatrz psql w bazie <BAZA>): \copy <SCHEMAT>.<TABELA> TO 'eksport.csv' WITH (FORMAT csv, HEADER true) \copy (SELECT * FROM <SCHEMAT>.<TABELA> WHERE id IN (3,5)) TO 'wyb.csv' WITH (FORMAT csv) \copy <SCHEMAT>.<TABELA> (kol1, kol2) FROM 'wyb.csv' WITH (FORMAT csv)
+
+================================================================================ [EXPLAIN] EXPLAIN (ANALYZE, BUFFERS), ANALYZE, INDEKSY B-TREE, PG_STATS, MEDIANA
+GDZIE I JAKO KTO:
+
+SQL: w psql jako wlasciciel bazy lub postgres, OBOWIAZKOWO w bazie roboczej (<BAZA>, np. l6_wydajnosc_300204 lub proba_a01_r7k1) — NIGDY w bazie postgres!
+Petla Bash do mediany: jako user300204 w dowolnym katalogu. GDY W ZADANIU JEST: "Wykonaj ANALYZE i zbadaj plan przez EXPLAIN (ANALYZE, BUFFERS)", "Utworz indeks B-tree pod ORDER BY / przedzial czasu", "porownaj przed i po", "sprawdz pg_stats / reltuples", "wyznacz mediane z 5 pomiarow". CO PODMIENIC: <SCHEMAT>, <TABELA>, <NAZWA_IX>, kolumny indeksu, zapytanie SELECT. UWAGA: EXPLAIN ANALYZE wykonuj TYLKO dla SELECT! Unikaj rzutowania kol::date = (zamiast tego uzyj >= TIMESTAMP '...' AND < TIMESTAMP '...').
+[SQL] Analiza planu i tworzenie indeksow (w psql w bazie <BAZA>): ANALYZE <SCHEMAT>.<TABELA>; EXPLAIN (ANALYZE, BUFFERS) SELECT ... ;
+
+-- Indeks jednokolumnowy (np. pod przedzial czasu w A02 D): CREATE INDEX <NAZWA_IX> ON <SCHEMAT>.<TABELA> (<KOLUMNA>);
+
+-- Indeks wielokolumnowy pod ORDER BY ... DESC LIMIT (A01 C / L6 Z18): CREATE INDEX <NAZWA_IX> ON <SCHEMAT>.<TABELA> (<KOL1> DESC, <KOL2> DESC);
+
+-- Lista indeksow i rozmiary: SELECT tablename, indexname, indexdef FROM pg_indexes WHERE schemaname = '<SCHEMAT>' ORDER BY 1, 2; SELECT indexrelname, pg_size_pretty(pg_relation_size(indexrelid)) AS rozmiar FROM pg_stat_user_indexes WHERE schemaname = '<SCHEMAT>' ORDER BY 1;
+
+[SQL] Statystyki optymalizatora (w psql w bazie <BAZA>): SELECT relname, reltuples, relpages FROM pg_class WHERE oid = '<SCHEMAT>.<TABELA>'::regclass; SELECT attname, null_frac, n_distinct, most_common_vals::text, most_common_freqs::text FROM pg_stats WHERE schemaname = '<SCHEMAT>' AND tablename = '<TABELA>' ORDER BY 1;
+
+[BASH] Seria do mediany (jako user300204): for i in 0 1 2 3 4 5; do echo -n "Proba $i: " /usr/local/pgsql/bin/psql -X -h 127.0.0.1 -p 5432 -U postgres -d <BAZA> -t -A -c "EXPLAIN (ANALYZE, BUFFERS) SELECT ...;" | grep "Execution Time" done
+
+================================================================================ [SESJE-WAL] MONITOROWANIE SESJI, STATYSTYKI KUMULACYJNE, WAL I LSN
+GDZIE I JAKO KTO:
+
+Monitorowanie sesji: otworz DWA osobne terminale Linux (oba jako user300204) i w obu polacz sie przez psql do <BAZA> jako TA SAMA rola PostgreSQL.
+WAL i LSN: w psql jako administrator postgres (SHOW / pg_current_wal_insert_lsn). GDY W ZADANIU JEST: "Monitoruj druga sesje (pg_sleep)", "odczytaj pg_stat_activity", "sprawdz seq_scan / idx_scan", "odczytaj pg_current_wal_insert_lsn()". CO PODMIENIC: <TABELA>, <LSN_PRZED>, <LSN_PO>.
+[SQL] Podglad drugiej wlasnej sesji (Sesja A: SELECT pg_backend_pid(); SELECT pg_sleep(40);): SELECT pid, usename, datname, state, wait_event_type, wait_event, left(query, 100) FROM pg_stat_activity WHERE datname = current_database() AND usename = current_user AND pid <> pg_backend_pid();
+
+[SQL] Statystyki kumulacyjne (NIE uzywaj pg_stat_reset()!): SELECT pg_stat_clear_snapshot(); SELECT datname, xact_commit, blks_read, blks_hit FROM pg_stat_database WHERE datname = current_database(); SELECT relname, seq_scan, idx_scan, last_analyze FROM pg_stat_user_tables WHERE relname = '<TABELA>'; SELECT indexrelname, idx_scan, idx_tup_read, idx_tup_fetch FROM pg_stat_user_indexes WHERE relname = '<TABELA>';
+
+[SQL] Analiza WAL i LSN (w psql jako postgres): SHOW wal_level; SHOW archive_mode; SHOW max_wal_senders; SELECT pg_current_wal_insert_lsn(); SELECT pg_wal_lsn_diff('<LSN_PO>'::pg_lsn, '<LSN_PRZED>'::pg_lsn) AS roznica_bajtow;
+
+================================================================================ [C-LIBPQ] KOMPILACJA C + LIBPQ, ~/.pgpass, SZABLON A01/A02, TRANSAKCJA
+GDZIE I JAKO KTO:
+
+Linux: user300204@vbox w katalogu z plikiem .c (np. mkdir -p ~/l7 && cd ~/l7).
+Plik ~/.pgpass tworzysz w katalogu domowym TEGO samego konta Linuxa, z ktorego uruchamiasz ./<PROGRAM> (czyli /home/user300204/.pgpass, prawa 600!).
+Role PostgreSQL (np. czytelnik / rw) zmieniasz TYLKO przez export PGUSER=... GDY W ZADANIU JEST: "Skompiluj program w C z libpq", "uzyj szkieletu, przekaz argument jako $1 przez PQexecParams", "uruchom na roli czytelnika", "wykonaj 2 INSERT-y w transakcji (COMMIT / ROLLBACK)". CO PODMIENIC: <PLIK>.c, <PROGRAM>, <BAZA>, <ROLA>, <HASLO>, zapytanie SQL w pokaz().
+[BASH] 1) Haslo poza kodem (~/.pgpass na koncie user300204, prawa 600 OBOWIAZKOWE!): echo "127.0.0.1:5432:<BAZA>:<ROLA>:<HASLO>" >> ~/.pgpass chmod 600 ~/.pgpass
+
+[BASH] 2) Kompilacja i uruchomienie (jako user300204 w katalogu z <PLIK>.c): PG_CONFIG=/usr/local/pgsql/bin/pg_config L7_INC=PG_CONFIG" --libdir)
+
+gcc -std=c17 -Wall -Wextra -Wpedantic -I"L7_LIB" -Wl,-rpath,"$L7_LIB" -lpq -o <PROGRAM>
+
+export PGHOST=127.0.0.1 PGPORT=5432 PGDATABASE=<BAZA> PGUSER=<ROLA> ./<PROGRAM> <ARGUMENT>
+
+[C] 3) GOTOWA FUNKCJA pokaz() POD SZKIELET Z KOLOKWIUM (A01 / A02): static int pokaz(PGconn *conn, const char *argument) { const char params[1] = {argument}; / PODMIEN ZAPYTANIE SQL: * A01: "SELECT id, tytul FROM biblioteka.ksiazki WHERE kategoria = $1 ORDER BY id" * A02: "SELECT czas, wartosc FROM monitoring.pomiary WHERE czujnik_id = $1 ORDER BY czas DESC, id DESC LIMIT 5" */ PGresult *res = PQexecParams( conn, "SELECT id, tytul FROM biblioteka.ksiazki WHERE kategoria = $1 ORDER BY id", 1, NULL, params, NULL, NULL, 0);
+
+if (res == NULL || PQresultStatus(res) != PGRES_TUPLES_OK) { fprintf(stderr, "Blad zapytania: %s", PQerrorMessage(conn)); PQclear(res); return 1; } int rows = PQntuples(res); if (rows == 0) { puts("Brak pasujacych rekordow."); } else { for (int r = 0; r < rows; ++r) { printf("%s | %s\n", PQgetvalue(res, r, 0), PQgetvalue(res, r, 1)); } } PQclear(res); return 0; }
+
+[C] 4) Szybka sciaga statusow i transakcji w libpq:
+
+SELECT / INSERT ... RETURNING -> sprawdzaj PGRES_TUPLES_OK
+UPDATE / DELETE / BEGIN / COMMIT / ROLLBACK -> sprawdzaj PGRES_COMMAND_OK
+Brak rekordu w UPDATE/DELETE -> strcmp(PQcmdTuples(res), "0") == 0
+Transakcja: PQexec(conn, "BEGIN") -> 2x PQexecParams(...) -> przy bledzie: PQclear(res); PQclear(PQexec(conn, "ROLLBACK")); przy sukcesie: PQclear(PQexec(conn, "COMMIT"));
+================================================================================ [L1-ZRODLA] INSTALACJA POSTGRESQL ZE ZRODEL I DATA INSTALACJI DEBIANA
+GDZIE I JAKO KTO:
+
+Linux: user300204@vbox (w katalogu np. ~/src), polecenia instalacyjne z sudo.
+initdb i pg_ctl: ZAWSZE jako uzytkownik systemowy postgres (sudo -u postgres ...). GDY W ZADANIU JEST: "Zainstaluj PostgreSQL ze zrodel", "pokaz date instalacji Debiana". CO PODMIENIC: Wersje 16.2 jesli instalujesz inna.
+[BASH] sudo apt update && sudo apt install -y build-essential libreadline-dev zlib1g-dev pkg-config libicu-dev flex bison wget wget https://ftp.postgresql.org/pub/source/v16.2/postgresql-16.2.tar.gz tar -xzf postgresql-16.2.tar.gz && cd postgresql-16.2 ./configure --prefix=/usr/local/pgsql && make -j"$(nproc)" && sudo make install sudo -u postgres /usr/local/pgsql/bin/initdb -D /usr/local/pgsql/data sudo -u postgres /usr/local/pgsql/bin/pg_ctl -D /usr/local/pgsql/data -l /usr/local/pgsql/logfile start find /var/log -type f -printf '%T+ %p\n' | sort | head -n 1
