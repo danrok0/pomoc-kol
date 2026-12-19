@@ -1,0 +1,170 @@
+import numpy as np
+import matplotlib.pyplot as plt
+from scipy.interpolate import lagrange
+
+# ==========================================
+# METODA LAGRANGE'A - "Gotowe szablony"
+# ==========================================
+# Teoria: Dla każdej "pinezki" (punktu x_nodes[i], y_nodes[i]) tworzymy 
+# specjalny matematyczny szablon (wielomian bazowy). Ten szablon ma to do siebie, 
+# że w miejscu naszej pinezki osiąga dokładnie wartość 1, a we wszystkich innych 
+# pinezkach spada do zera. Potem mnożymy ten szablon przez wysokość naszej 
+# pinezki (y_nodes) i dodajemy do siebie wszystkie szablony, tworząc ostateczną linię.
+def lagrange_value(x_nodes, y_nodes, x):
+    # Przekształcamy dane wejściowe na tablice numpy (ułatwia to obliczenia na wielu liczbach naraz)
+    x = np.asarray(x, dtype=float)
+    x_nodes = np.asarray(x_nodes, dtype=float)
+    y_nodes = np.asarray(y_nodes, dtype=float)
+    
+    # Przygotowujemy "czystą kartkę" na wynik - tablicę wypełnioną zerami 
+    # o takim samym kształcie jak szukane punkty 'x'.
+    result = np.zeros_like(x, dtype=float)
+    n = len(x_nodes)
+    
+    # Główna pętla - przechodzimy po kolei przez każdą naszą "pinezkę"
+    for i in range(n):
+        # Zaczynamy budować nasz "szablon" od samych jedynek
+        basis = np.ones_like(x, dtype=float)
+        
+        # Pętla wewnętrzna - patrzymy na wszystkie INNE pinezki
+        for k in range(n):
+            if k != i:  # Pomijamy naszą obecną pinezkę
+                # Mnożymy nasz szablon przez ułamek. To właśnie ta operacja
+                # gwarantuje, że szablon "zeruje się" w pozycjach innych pinezek,
+                # a w naszej osiąga wartość 1.
+                basis *= (x - x_nodes[k]) / (x_nodes[i] - x_nodes[k])
+                
+        # Na koniec mnożymy gotowy szablon przez faktyczną wysokość naszej 
+        # pinezki (y_nodes[i]) i dorzucamy to do ostatecznego wyniku
+        result += y_nodes[i] * basis
+        
+    return result
+
+# ==========================================
+# METODA NEWTONA - "Rzeźbienie z poprawkami"
+# ==========================================
+# Teoria: Ta metoda dzieli się na dwa etapy. Najpierw wyliczamy "poprawki" 
+# (współczynniki, tzw. ilorazy różnicowe). Działają one tak, że pierwszy współczynnik 
+# trafia w pierwszą pinezkę, drugi to korekta, by drut trafił w drugą (nie spadając 
+# z pierwszej), trzeci to korekta do trzeciej itd. 
+# W drugim etapie nakładamy te poprawki na nasz szukany punkt.
+
+# ETAP 1: Obliczanie poprawek
+def newton_coefficients(x_nodes, y_nodes):
+    x_nodes = np.asarray(x_nodes, dtype=float)
+    # Zaczynamy od skopiowania wysokości pinezek - to nasza baza startowa
+    coef = np.asarray(y_nodes, dtype=float).copy()
+    n = len(x_nodes)
+    
+    # Idziemy przez listę i krok po kroku nadpisujemy ją naszymi poprawkami
+    for j in range(1, n):
+        # To dzielenie wylicza różnicę wysokości i dzieli ją przez odległość
+        # (podobnie do wyliczania kąta nachylenia drutu, żeby trafił w kolejny punkt).
+        coef[j:n] = (coef[j:n] - coef[j-1:n-1]) / (x_nodes[j:n] - x_nodes[0:n-j])
+        
+    return coef
+
+# ETAP 2: Użycie poprawek do wyliczenia wysokości drutu
+def newton_value(x_nodes, coef, x):
+    x_nodes = np.asarray(x_nodes, dtype=float)
+    coef = np.asarray(coef, dtype=float)
+    x = np.asarray(x, dtype=float)
+    
+    # Startujemy od ostatniej, najbardziej skomplikowanej poprawki
+    result = np.zeros_like(x, dtype=float) + coef[-1]
+    
+    # Idziemy pętlą OD TYŁU. Komputer wplata każdą poprawkę w wynik w bardzo 
+    # sprytny i szybki sposób (tzw. schemat Hornera), dzięki czemu nie musi 
+    # liczyć ogromnych potęg (jak np. x podniesione do potęgi trzeciej).
+    for k in range(len(coef) - 2, -1, -1):
+        result = coef[k] + (x - x_nodes[k]) * result
+        
+    return result
+
+# ==========================================
+# METODA NEVILLE'A - "Turniej eliminacyjny"
+# ==========================================
+# Teoria: Tu nie wyliczamy ogólnego wzoru. Celujemy od razu w brakujący punkt. 
+# Bierzemy wysokości sąsiadujących ze sobą pinezek, łączymy je w pary i uśredniamy.
+# Z każdym krokiem par jest coraz mniej (eliminacje). Na końcu z wielu początkowych 
+# punktów zostaje nam tylko jedna, ostateczna wartość dla punktu 'x'.
+def neville_value(x_nodes, y_nodes, x):
+    x = np.asarray(x, dtype=float)
+    x_nodes = np.asarray(x_nodes, dtype=float)
+    y_nodes = np.asarray(y_nodes, dtype=float)
+    
+    n = len(x_nodes)
+    # Lista "zawodników" turnieju. Na starcie to po prostu wysokości wszystkich pinezek.
+    P = [np.full_like(x, y, dtype=float) for y in y_nodes]
+    
+    # Zewnętrzna pętla oznacza "rundę" turnieju (krok mieszania)
+    for j in range(1, n):
+        # Wewnętrzna pętla dobiera zawodników w sąsiadujące pary
+        for i in range(n - j):
+            # Rekurencyjny wzór łączący dwa sąsiednie wyniki (P[i] i P[i+1]) 
+            # w jeden lepszy, dokładniejszy punkt na naszej wirtualnej linii.
+            P[i] = ((x - x_nodes[i+j]) * P[i] - (x - x_nodes[i]) * P[i+1]) / (x_nodes[i] - x_nodes[i+j])
+            
+    # Po wszystkich eliminacjach, absolutny zwycięzca (ostateczny wynik) 
+    # zostaje na samej górze listy (pod indeksem 0).
+    return P[0]
+
+# ==========================================
+# GŁÓWNA CZĘŚĆ PROGRAMU I RYSOWANIE
+# ==========================================
+
+# 1. Nasze znane punkty - "pinezki"
+x_nodes = np.array([-1.0, 0.0, 1.0, 2.0]) # Zwykłe przesunięcie w poziomie
+y_nodes = np.array([0.0, 1.0, 2.0, 9.0])  # Konkretne wysokości
+
+# 2. Sprawdzenie w konkretnym punkcie x = 0.5 (czy nasze 3 maszyny liczą tak samo)
+x_test = 0.5
+y_lagr = lagrange_value(x_nodes, y_nodes, x_test)
+coef_newton = newton_coefficients(x_nodes, y_nodes)
+y_newt = newton_value(x_nodes, coef_newton, x_test)
+y_nevi = neville_value(x_nodes, y_nodes, x_test)
+
+# Weryfikacja za pomocą wbudowanej biblioteki SciPy (kontrola jakości)
+p_scipy = lagrange(x_nodes, y_nodes)
+y_scipy = p_scipy(x_test)
+
+print(f"P(0.5) wg Lagrange'a: {y_lagr}")
+print(f"P(0.5) wg Newtona:    {y_newt}")
+print(f"P(0.5) wg Neville'a:  {y_nevi}")
+print(f"P(0.5) wg SciPy:      {y_scipy}")
+# Jeżeli wszystko działa, tu wszędzie powinien wyskoczyć wynik 1.125
+
+# 3. Przygotowanie danych do rysowania wykresu
+# np.linspace tworzy nam "linijkę" - generuje 500 punktów równo rozłożonych od -1.25 do 2.25
+x_plot = np.linspace(-1.25, 2.25, 500)
+
+# Każda funkcja przyjmuje naszą linijkę (500 punktów) i wylicza 500 odpowiadających im wysokości
+y_plot_lagrange = lagrange_value(x_nodes, y_nodes, x_plot)
+y_plot_newton = newton_value(x_nodes, coef_newton, x_plot)
+y_plot_neville = neville_value(x_nodes, y_nodes, x_plot)
+
+# np.allclose upewnia się, że linie różnią się tylko mikroskopijnymi błędami 
+# zaokrągleń ułamków (częsty przypadek w programowaniu)
+print(f"Czy krzywe dla Lagrange i Newton sa zgodne? {np.allclose(y_plot_lagrange, y_plot_newton)}")
+print(f"Czy krzywe dla Lagrange i Neville sa zgodne? {np.allclose(y_plot_lagrange, y_plot_neville)}")
+
+# 4. Sekcja artystyczna - malowanie wykresu
+plt.figure(figsize=(10, 6)) # Rozmiar obrazka
+
+# Rysujemy nasze obliczone linie. Używamy innej grubości dla każdej z nich (linewidth 5, 3, 2)
+# Dzięki temu, gdy nałożą się idealnie na siebie, będziemy widzieć ich brzegi!
+plt.plot(x_plot, y_plot_lagrange, label="wielomian Lagrange'a", linewidth=5, alpha=0.5)
+plt.plot(x_plot, y_plot_newton, "--", label="wielomian Newtona", linewidth=3)
+plt.plot(x_plot, y_plot_neville, ":", label="wielomian Neville'a", linewidth=2, color="black")
+
+# plt.scatter kładzie wielkie, czerwone kropeczki dokładnie tam, gdzie są nasze "pinezki" wejściowe.
+# zorder=4 mówi komputerowi, żeby narysował je na samym wierzchu (nie przykryte liniami).
+plt.scatter(x_nodes, y_nodes, color="red", zorder=4, label="węzły")
+
+# Dodajemy opisy osi i legendę
+plt.xlabel("x")
+plt.ylabel("P(x)")
+plt.title("Interpolacja danych - Porównanie trzech metod")
+plt.grid(True)     # Włączamy siatkę tła w kratkę
+plt.legend()       # Rysujemy okienko z legendą ułatwiające rozróżnienie linii
+plt.show()         # Otwieramy okno z gotowym, wygenerowanym obrazkiem!
