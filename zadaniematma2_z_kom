@@ -1,0 +1,232 @@
+import numpy as np                                          # Tablice numeryczne i operacje wektorowe (szybsze i krótsze niż pętle)
+from scipy.optimize import minimize, minimize_scalar, brentq  # Narzędzia SciPy: optymalizacja wielowymiarowa, 1D i miejsca zerowe
+import matplotlib.pyplot as plt                             # Rysowanie wykresów 2D
+
+# ==============================================================================
+# DANE WEJŚCIOWE I STAŁE MODELU
+# ==============================================================================
+# Teoria: Mamy pomiary przepływu rzeki Q [m^3/s] w kolejnych godzinach t [h].
+# W przeciwieństwie do interpolacji NIE chcemy, by krzywa przechodziła dokładnie
+# przez każdy punkt — szukamy gładkiego modelu fizycznego, który najlepiej
+# odwzorowuje kształt fali wezbraniowej (obarczonej szumem pomiarowym).
+Q0 = 12.0       # przepływ bazowy rzeki przed falą i długo po jej przejściu [m^3/s]
+Q_alarm = 35.0  # próg stanu alarmowego, powyżej którego występuje zagrożenie [m^3/s]
+
+# Tablice NumPy z danymi pomiarowymi: chwile czasu t [h] oraz przepływy Q [m^3/s]
+t_data = np.array([0.5, 1.0, 2.0, 3.0, 4.0, 5.0, 6.5, 8.0, 10.0, 13.0, 16.0])
+Q_data = np.array([13.3, 19.5, 31.8, 46.7, 52.7, 53.5, 49.6, 42.8, 32.0, 21.1, 16.5])
+
+
+# ==============================================================================
+# ZADANIE 1: ESTYMACJA PARAMETRÓW MODELU (OPTYMALIZACJA NIELINIOWA)
+# ==============================================================================
+# Teoria: Falę wezbraniową opisujemy modelem typu Gamma (podobnym do hydrogramu Nasha):
+#   Q(t; A, alpha, beta) = Q0 + A * t^alpha * exp(-beta * t)
+# Znaczenie parametrów:
+#   - A     : amplituda / skala fali (steruje wysokością szczytu)
+#   - alpha : wykładnik potęgowy (steruje tempem narastania; dla alpha > 1 start z Q0 jest gładki)
+#   - beta  : współczynnik zaniku wykładniczego [h^-1] (steruje tym, jak szybko fala opada)
+# Ponieważ alpha i beta siedzą w wykładniku potęgi i w eksponencie, nie da się ich
+# wyliczyć prostym wzorem liniowym — potrzebujemy optymalizacji nieliniowej.
+def Q_model(t, A, alpha, beta):
+    """Zwektoryzowana funkcja modelu przepływu Q(t; A, alpha, beta)."""
+    # Zamieniamy t na tablicę float — dzięki temu funkcja działa jednocześnie
+    # dla wektorów (t_data, t_plot) oraz pojedynczych liczb (w minimize_scalar i brentq).
+    t_arr = np.asarray(t, dtype=float)
+    # Wzór modelu: przepływ bazowy + człon potęgowy (narastanie) * człon wykładniczy (opadanie)
+    wynik = Q0 + A * (t_arr ** alpha) * np.exp(-beta * t_arr)
+    # Jeśli na wejście podano pojedynczą liczbę (tablica 0-wymiarowa), zwracamy zwykłego float'a,
+    # ponieważ tego oczekują solwery skalarne (minimize_scalar i brentq).
+    return float(wynik) if wynik.ndim == 0 else wynik
+
+
+# Teoria: Metoda najmniejszych kwadratów szuka takich (A, alpha, beta), które
+# minimalizują sumę kwadratów reszt (różnic między pomiarem a modelem):
+#   J(A, alpha, beta) = suma_i (Q_data[i] - Q_model(t_data[i]))^2
+# Podnosimy do kwadratu, aby błędy "+" i "-" się nie znosiły, a duże błędy były
+# karane mocniej (oraz aby funkcja była gładka i różniczkowalna).
+def funkcja_celu(params):
+    """Suma kwadratów reszt J(A, alpha, beta)."""
+    # Rozpakowujemy wektor parametrów optymalizacyjnych przekazywany przez minimize()
+    A, alpha, beta = params
+    # Obliczamy wartości przewidywane przez model dla wszystkich czasów pomiarowych
+    Q_pred = Q_model(t_data, A, alpha, beta)
+    # Zwracamy pojedynczą liczbę — sumę kwadratów odchyleń modelu od pomiarów
+    return np.sum((Q_data - Q_pred) ** 2)
+
+
+# Granice parametrów (ograniczenia pudełkowe): każda krotka to (minimum, maksimum).
+# Trzymają parametry w fizycznie sensownym i bezpiecznym numerycznie zakresie:
+# A > 0, alpha >= 1.05, beta > 0
+bounds = [
+    (1e-6, 1000.0),  # A: musi być dodatnie (fala wezbraniowa idzie w górę, nie w dół)
+    (1.05, 10.0),    # alpha: >= 1.05 zapewnia gładki start fali w t = 0 (pochodna Q'(0) = 0)
+    (1e-6, 5.0),     # beta: ściśle dodatnie (fala musi opadać i nie dzielimy przez zero)
+]
+
+# Ograniczenie fizyczne: kulminacja fali najpóźniej po 24 h:
+#   alpha / beta <= 24  <=>  24 * beta - alpha >= 0
+# (Pomnożyliśmy przez beta > 0, żeby uniknąć dzielenia i dostać liniowe ograniczenie.)
+# WAŻNE (konwencja SciPy): dla type="ineq" ograniczenie jest spełnione, gdy fun(params) >= 0!
+constraints = {
+    "type": "ineq",
+    "fun": lambda params: 24.0 * params[2] - params[1],  # params[2] = beta, params[1] = alpha
+}
+
+# Dwa istotnie różne punkty startowe x0 = [A, alpha, beta].
+# Teoria: Nieliniowa funkcja celu może mieć minima lokalne, a metoda gradientowa
+# szuka minimum w pobliżu punktu startowego. Uruchomienie z dwóch odległych miejsc
+# pozwala sprawdzić, czy rozwiązanie jest stabilne (zbiega do tego samego optimum).
+punkty_startowe = [
+    ("Start 1 (niskie wartości)", [5.0, 1.5, 0.2]),
+    ("Start 2 (wysokie wartości)", [25.0, 4.0, 1.0]),
+]
+
+print("=" * 60)
+print("ZADANIE 1: ESTYMACJA PARAMETRÓW MODELU")
+print("=" * 60)
+
+wyniki_opt = []
+for nazwa, x0 in punkty_startowe:
+    # SLSQP = Sequential Least Squares Programming (Sekwencyjne Programowanie Kwadratowe).
+    # Wybrano tę metodę, bo obsługuje jednocześnie bounds oraz constraints (eq/ineq).
+    res = minimize(
+        funkcja_celu,                              # minimalizowana funkcja celu J(params)
+        x0=x0,                                     # punkt startowy [A, alpha, beta]
+        method="SLSQP",                            # algorytm z obsługą ograniczeń
+        bounds=bounds,                             # granice pudełkowe dla każdego parametru
+        constraints=constraints,                   # ograniczenie nierównościowe 24*beta - alpha >= 0
+        options={"ftol": 1e-10, "maxiter": 500},   # dokładność stopu i limit iteracji
+    )
+    wyniki_opt.append(res)
+    # res.x zawiera wektor znalezionych optymalnych parametrów [A*, alpha*, beta*]
+    A_r, alpha_r, beta_r = res.x
+    print(f"\n{nazwa}: x0 = {x0}")
+    print(f"  Sukces (res.success): {res.success} ({res.message})")  # czy algorytm zbiegł poprawnie
+    print(f"  A*     = {A_r:.6f}")
+    print(f"  alpha* = {alpha_r:.6f}")
+    print(f"  beta*  = {beta_r:.6f} [h^-1]")
+    print(f"  J(x*)  = {res.fun:.6f}")  # minimalna osiągnięta wartość sumy kwadratów reszt
+
+# Sprawdzenie zbieżności między dwoma uruchomieniami z tolerancją bezwzględną atol = 1e-3.
+# Nie używamy operatora "==", bo w liczbach float zawsze występują drobne różnice zaokrągleń.
+zbiezne = np.allclose(wyniki_opt[0].x, wyniki_opt[1].x, atol=1e-3)
+print(f"\nCzy oba punkty startowe zbiegły do tego samego rozwiązania? {zbiezne}")
+
+# Przyjmujemy optymalne parametry z pierwszego wyniku do dalszych obliczeń (Zadania 2 i 3)
+A_opt, alpha_opt, beta_opt = wyniki_opt[0].x
+
+
+# ==============================================================================
+# ZADANIE 2: OCENA JAKOŚCI DOPASOWANIA
+# ==============================================================================
+# Teoria: Same parametry nie mówią jeszcze, czy model dobrze pasuje do danych.
+# Liczymy więc reszty (błędy) e_i = pomiar - model i na ich podstawie dwie miary:
+#   - RMSE [m^3/s]: typowy błąd dopasowania w tych samych jednostkach co dane (im bliżej 0, tym lepiej).
+#   - R^2 (bezwymiarowe): 1 - SS_res / SS_tot; porównuje nasz model ze zwykłą średnią:
+#       R^2 = 1 -> idealne dopasowanie, R^2 = 0 -> tak słabe jak stała średnia.
+Q_hat = Q_model(t_data, A_opt, alpha_opt, beta_opt)  # wartości przepływu z dopasowanego modelu
+reszty = Q_data - Q_hat                              # wektor błędów (dodatni: model zaniża, ujemny: zawyża)
+
+rmse = np.sqrt(np.mean(reszty ** 2))                 # pierwiastek ze średniego kwadratu błędu [m^3/s]
+ss_res = np.sum(reszty ** 2)                         # suma kwadratów reszt (błąd naszego modelu)
+ss_tot = np.sum((Q_data - np.mean(Q_data)) ** 2)     # całkowita zmienność danych (błąd modelu stałego = średnia)
+r2 = 1.0 - ss_res / ss_tot                           # współczynnik determinacji R^2
+
+# Wyszukanie największego pojedynczego błędu co do wartości bezwzględnej
+bledy_bezwzgledne = np.abs(reszty)
+idx_max_err = np.argmax(bledy_bezwzgledne)           # argmax zwraca INDEKS największego elementu (nie wartość!)
+
+print("\n" + "=" * 60)
+print("ZADANIE 2: OCENA JAKOŚCI DOPASOWANIA")
+print("=" * 60)
+print(f"RMSE = {rmse:.4f} m^3/s")
+print(f"R^2  = {r2:.6f}")
+print(
+    f"Największy błąd bezwzględny: {bledy_bezwzgledne[idx_max_err]:.4f} m^3/s "
+    f"w godzinie t = {t_data[idx_max_err]:.1f} h "
+    f"(pomiar: {Q_data[idx_max_err]:.2f}, model: {Q_hat[idx_max_err]:.2f})"
+)
+
+
+# ==============================================================================
+# ZADANIE 3: KULMINACJA FALI I CZAS TRWANIA STANU ALARMOWEGO
+# ==============================================================================
+# Teoria (kulminacja): SciPy ma funkcję do minimalizacji (minimize_scalar), nie do
+# maksymalizacji. Korzystamy więc z faktu, że max Q(t) = -min(-Q(t)).
+# Metoda "bounded" stosuje algorytm Brenta dla funkcji jednej zmiennej na [0, 20].
+res_max = minimize_scalar(
+    lambda t: -Q_model(t, A_opt, alpha_opt, beta_opt),  # minus zamienia maksimum na minimum
+    bounds=(0.0, 20.0),                                 # szukamy w przedziale od 0 do 20 h
+    method="bounded",                                   # ograniczona metoda Brenta 1D
+)
+t_max_num = res_max.x     # czas wystąpienia szczytu fali (kulminacji) [h]
+Q_max_num = -res_max.fun  # odwracamy znak z powrotem, by dostać rzeczywiste Q_max [m^3/s]
+
+# Porównanie ze wzorem analitycznym — z warunku zerowania się pochodnej:
+#   Q'(t) = A * t^(alpha - 1) * exp(-beta * t) * (alpha - beta * t) = 0
+# Dla t > 0 trzy pierwsze czynniki są dodatnie, więc Q'(t) = 0 <=> alpha - beta*t = 0,
+# czyli t_max = alpha* / beta*. (Przed t_max pochodna > 0 -> rośnie, po t_max < 0 -> maleje.)
+t_max_anal = alpha_opt / beta_opt
+roznica_tmax = abs(t_max_num - t_max_anal)  # powinna być bliska 0 (dokładność metody numerycznej)
+
+# Teoria (stan alarmowy): Szukamy chwil t, gdy Q(t) = Q_alarm, czyli miejsc zerowych
+# funkcji f_alarm(t) = Q(t) - Q_alarm = 0.
+f_alarm = lambda t: Q_model(t, A_opt, alpha_opt, beta_opt) - Q_alarm
+
+# Algorytm brentq (metoda Brenta: bisekcja + sieczne + odwrotna interpolacja kwadratowa)
+# WYMAGA przeciwnych znaków funkcji na końcach przedziału (twierdzenie Darboux)!
+# Dlatego NIE wolno wywołać brentq na całym [0, 20], bo tam na obu końcach jest f_alarm < 0.
+# Dzielimy przedział w punkcie kulminacji t_max_num:
+#   - na [0, t_max_num] fala rośnie: f_alarm(0) < 0 oraz f_alarm(t_max_num) > 0 -> 1 pierwiastek
+#   - na [t_max_num, 20] fala maleje: f_alarm(t_max_num) > 0 oraz f_alarm(20) < 0 -> 1 pierwiastek
+t_start = brentq(f_alarm, 0.0, t_max_num)    # moment przekroczenia progu w górę (początek alarmu)
+t_koniec = brentq(f_alarm, t_max_num, 20.0)  # moment zejścia poniżej progu (koniec alarmu)
+delta_t = t_koniec - t_start                 # całkowity czas trwania zagrożenia [h]
+
+print("\n" + "=" * 60)
+print("ZADANIE 3: KULMINACJA FALI I STAN ALARMOWY")
+print("=" * 60)
+print(f"Kulminacja numeryczna:  t_max = {t_max_num:.6f} h, Q_max = {Q_max_num:.4f} m^3/s")
+print(f"Kulminacja analityczna: t_max = {t_max_anal:.6f} h")
+print(f"Różnica |t_num - t_anal|      = {roznica_tmax:.2e} h")
+print(f"\nPoczątek stanu alarmowego:    t_start  = {t_start:.4f} h")
+print(f"Koniec stanu alarmowego:      t_koniec = {t_koniec:.4f} h")
+print(f"Czas trwania zagrożenia:      delta_t  = {delta_t:.4f} h")
+
+
+# ==============================================================================
+# WIZUALIZACJA WYNIKÓW (WYKRES)
+# ==============================================================================
+# Tworzymy gęstą siatkę 400 punktów czasu na [0, 20], aby krzywa modelu była gładka
+t_plot = np.linspace(0, 20, 400)
+Q_plot = Q_model(t_plot, A_opt, alpha_opt, beta_opt)
+
+plt.figure(figsize=(10, 5.5))  # rozmiar wykresu w calach (szerokość, wysokość)
+plt.plot(t_plot, Q_plot, label="Dopasowany model Q(t)", color="navy", linewidth=2)
+# zorder=5 rysuje czarne punkty pomiarowe ponad linią modelu
+plt.scatter(t_data, Q_data, color="black", zorder=5, label="Dane pomiarowe")
+
+# Pozioma przerywana linia na wysokości progu alarmowego Q_alarm = 35 m^3/s
+plt.axhline(Q_alarm, color="red", linestyle="--", label=f"Stan alarmowy ({Q_alarm} m³/s)")
+# Cieniowanie pola między linią alarmową a krzywą modelu tylko tam, gdzie Q_plot >= Q_alarm
+plt.fill_between(
+    t_plot, Q_alarm, Q_plot,
+    where=(Q_plot >= Q_alarm),  # maska logiczna wyznaczająca przedział zagrożenia
+    color="red", alpha=0.15,    # alpha=0.15 daje delikatną przezroczystość wypełnienia
+    label=f"Zagrożenie (Δt = {delta_t:.2f} h)"
+)
+
+# Pomarańczowy punkt oznaczający kulminację fali (zorder=6 -> na samej górze)
+plt.scatter([t_max_num], [Q_max_num], color="darkorange", s=80, zorder=6,
+            label=f"Kulminacja ({t_max_num:.2f} h; {Q_max_num:.2f} m³/s)")
+
+plt.title("Modelowanie fali wezbraniowej na rzece")
+plt.xlabel("Czas t [h]")
+plt.ylabel("Przepływ Q [m³/s]")
+plt.xlim(0, 20)                          # sztywny zakres osi X od 0 do 20 h
+plt.ylim(bottom=0)                       # oś Y zaczyna się od 0 (górny limit dobierany automatycznie)
+plt.grid(True, linestyle=":", alpha=0.7) # delikatna siatka kropkowana w tle
+plt.legend()                             # legenda na podstawie argumentów label=...
+plt.tight_layout()                       # automatyczne dopasowanie marginesów (bez ucięcia opisów)
+plt.show()                               # otwarcie okna z wykresem
